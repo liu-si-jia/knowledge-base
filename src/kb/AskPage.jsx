@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ArrowClockwise, ArrowUp, Books, Brain, CaretDoubleLeft, CaretDoubleRight, CaretDown, CaretUp,
   ChartBar, Check, Clock, Copy, FileText, Globe, Image as ImageIcon, ListChecks, Microphone,
@@ -74,6 +74,17 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
   activeIdRef.current = activeId;
   const historyRef = useRef(history);
   historyRef.current = history;
+  const threadRef = useRef(null);
+  const last = messages[messages.length - 1];
+  const threadScrollKey = `${activeId}:${messages.length}:${last?.status || ''}:${last?.confirm ? '1' : '0'}:${last?.confirm?.submitted ? '1' : '0'}:${last?.confirm?.followup ? '1' : '0'}`;
+  useLayoutEffect(() => {
+    const thread = threadRef.current;
+    if (!thread || !messages.length) return undefined;
+    const target = thread.querySelector('.ai-confirm-followup, .ai-confirm-submit, .ai-answer-card:last-of-type');
+    if (target?.scrollIntoView) target.scrollIntoView({ block: 'end', inline: 'nearest', behavior: 'auto' });
+    else thread.scrollTop = thread.scrollHeight;
+    return undefined;
+  }, [threadScrollKey]);
 
   useEffect(() => {
     if (recording !== 'recording') return undefined;
@@ -388,7 +399,7 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
           </div>
         )}
         {!!messages.length && (
-          <main className="ai-thread" aria-live="polite">
+          <main ref={threadRef} className="ai-thread" aria-live="polite">
             {messages.map((item) => (
               <ThreadTurn
                 key={item.id}

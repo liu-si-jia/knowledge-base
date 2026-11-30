@@ -179,7 +179,7 @@
 .ai-workbench-main .ai-welcome .greeting{display:flex;flex-direction:column;align-items:center;text-align:center;gap:0}
 .ai-workbench-main .ai-welcome .greeting p{margin:0 0 8px}
 .ai-workbench-main .ai-welcome .greeting h2{margin:0}
-.ai-workbench-main>.ai-thread{flex:1;overflow:auto;padding:12px 0 var(--ai-composer-clearance);width:var(--ai-content-max);margin:0 auto;box-sizing:border-box}
+.ai-workbench-main>.ai-thread{flex:1;min-height:0;overflow:auto;padding:12px 0 16px;width:var(--ai-content-max);margin:0 auto var(--ai-composer-clearance);box-sizing:border-box}
 .ai-workbench-main .knowledge-ai-composer,.ai-workbench-main .ai-composer{position:absolute;left:50%;bottom:var(--ai-composer-bottom);transform:translateX(-50%);width:var(--ai-content-max);height:auto;min-height:var(--ai-composer-min-height);display:flex;flex-direction:column;overflow:visible}
 .ai-workbench-main .knowledge-ai-disclaimer{position:absolute;left:50%;right:auto;bottom:var(--ai-disclaimer-bottom);transform:translateX(-50%);width:var(--ai-content-max);margin:0;text-align:center;font-size:11px;line-height:16px;color:#b0b2b6}
 .ai-composer-chips{display:flex;flex-wrap:wrap;gap:8px;padding:10px 14px 8px;border-bottom:1px solid #eceff3}
@@ -531,14 +531,32 @@
   color:#fff !important;
 }
 .knowledge-ai-workspace .ai-session-drawer{
+  overflow:visible;
+}
+.knowledge-ai-workspace .ai-session-drawer .ai-history-panel{
   overflow:hidden;
+  min-height:0;
+}
+.knowledge-ai-workspace .ai-session-drawer .ai-history-body{
+  overflow:auto;
 }
 .knowledge-ai-workspace .ai-session-drawer-head,
 .knowledge-ai-workspace .ai-session-new{
   flex-shrink:0;
 }
+.knowledge-ai-workspace .ai-session-drawer-head{
+  position:relative;
+  z-index:5;
+  overflow:visible;
+}
 .knowledge-ai-workspace .ai-workbench-main>.ai-thread{
-  padding-bottom:var(--ai-composer-clearance);
+  padding-bottom:16px;
+  margin-bottom:var(--ai-composer-clearance);
+  min-height:0;
+}
+.knowledge-ai-workspace .ai-workbench-main .knowledge-ai-disclaimer{
+  z-index:13;
+  background:#fff;
 }
 
 .knowledge-ai-workspace .composer-skill-chip{padding-right:6px;overflow:visible}

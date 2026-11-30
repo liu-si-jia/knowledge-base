@@ -92,6 +92,14 @@ test('源码锁定 Agent 占位、开合文案，并去掉回复文字链', () =
   assert.match(css, /padding:\s*16px 18px 44px/);
   assert.match(css, /\.ai-answer-actions/);
   assert.match(css, /background:#2a2e34/);
+  const drawerBlock = css.slice(css.indexOf('.knowledge-ai-workspace .ai-session-drawer{'));
+  const drawerRule = drawerBlock.slice(0, drawerBlock.indexOf('}') + 1);
+  assert.match(drawerRule, /overflow:\s*visible/);
+  assert.equal(/overflow:\s*hidden/.test(drawerRule), false);
+  assert.match(css, /\.ai-session-drawer \.ai-history-body\{[\s\S]*?overflow:\s*auto/);
+  assert.match(css, /\.ai-workbench-main>\.ai-thread\{[\s\S]*?margin(?:-bottom)?:[^}]*var\(--ai-composer-clearance\)/);
+  assert.match(askPage, /scrollIntoView/);
+  assert.match(askPage, /threadRef/);
 });
 
 test.describe('问AI页 v1.1 交互闭环', { timeout: 180000 }, () => {
@@ -264,5 +272,24 @@ test.describe('问AI页 v1.1 交互闭环', { timeout: 180000 }, () => {
     await wait(api, 80);
     assert.ok(document.querySelector('.ai-confirm-card'));
     assert.match(document.querySelector('.ai-confirm-title')?.textContent || '', new RegExp(CONFIRM_TITLE));
+  });
+
+  test('进入确认卡片会话会滚到提交和收尾说明', async () => {
+    const calls = [];
+    api.dom.window.HTMLElement.prototype.scrollIntoView = function scrollIntoView(opts) {
+      calls.push({
+        className: String(this.className || ''),
+        tag: this.tagName,
+        text: (this.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40),
+        opts,
+      });
+    };
+    const document = await mount('#/ask');
+    await openHistory(document, '帮我做竞品分析');
+    assert.ok(document.querySelector('.ai-confirm-submit'));
+    assert.match(document.querySelector('.ai-confirm-followup')?.textContent || '', /我已经向您展示了确认表单，请您选择/);
+    assert.ok(calls.some((item) => /ai-confirm-followup|ai-confirm-submit|ai-answer-card/.test(item.className)), JSON.stringify(calls));
+    await openHistory(document, '报销需要哪些材料');
+    assert.equal(document.querySelector('.ai-confirm-card, .ai-confirm-toggle'), null);
   });
 });

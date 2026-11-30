@@ -110,3 +110,25 @@ v1.1 第 10 节（含第 12、13 条）量取（全部通过）
 - 未改全局页面规则，未改主导航、主页、知识广场视觉内边距
 - 未改已确认的输入框交互和图标组合（仅统一左簇间距，并提供预置图片/附件点选以便走通 5.6）
 - 未把自己合并到 main，未发布 GitHub Pages，未操作云效，未 force push，未使用 --no-verify，未使用 Cloud Agent
+
+
+---
+负责人核对后的两点修正（同一分支追加提交）
+日期：2026-11-30（Asia/Shanghai）
+性质：仍为制作方自测。请勿合并、不要发 Pages、不要操作云效。
+
+修正 1：收起提示不再被抽屉裁切
+- 根因：`.knowledge-ai-workspace .ai-session-drawer { overflow: hidden; }` 裁掉了水平居中后向右伸出的提示。
+- 改法：抽屉改为 overflow: visible；列表区 `.ai-history-panel` / `.ai-history-body` 仍自行裁切/滚动。栏宽 280px 与开合交互未改。提示仍在按钮下方、水平居中。
+- 量取（1280×800，主导航 228px）：文案「收起历史记录」完整 6 字；提示宽 92px，左右 436.99–529.01，完整落在视口内；按钮中心与提示中心均为 x=483（偏差 0）；位于按钮下方，间距 6px；抽屉 overflow=visible，列表 body overflow=auto。
+- 证据：31-collapse-tooltip-full.png（未覆盖旧图 01）
+
+修正 2：竞品分析首屏提交和收尾可见，正文不再压到免责声明
+- 改法：对话区 180px 清场改为 margin-bottom（滚动盒在输入框之上结束，不再把正文画进底部）；进入该会话或确认卡片出现后自动滚到该条回复底部。免责声明补白底与更高层级，防止透叠。未重做确认卡片交互。
+- 刚进入「帮我做竞品分析」、不手动滚动：提交按钮底边 y=518.22，收尾说明底边 y=565.02，输入框顶 y=632，二者都在输入框上方完整可见。线程盒底边 y=620，免责声明顶 y=774，无重叠；线程 margin-bottom=180px。
+- 确认卡片流程仍可走通（C + F. 华东市场 → 已提交并出现续写，且续写仍在输入框上方）。报销会话仍无确认卡片。
+- 回归：历史栏开合正常；展开时内容柱仍为 724px、中心 894；抽屉 x=228、w=280、h=800；主页/知识广场 padding 仍为 14px 44px 70px。
+- 证据：32-confirm-first-screen-scrolled.png、33-confirm-submitted-still-visible.png、34-home-padding-regression.png、35-plaza-padding-regression.png
+
+单测
+- node --test src/kb/*.test.mjs：通过 211，失败 0（上一轮 210，本轮补 1 项：进入确认卡片会话会滚到提交和收尾说明；源码锁定同时锁住抽屉 overflow:visible 与线程 margin-bottom）。
