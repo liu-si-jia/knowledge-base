@@ -5,12 +5,14 @@ import {
   AGENT_MODE,
   ASK_MODELS,
   ASK_SKILL_BATCHES,
+  ASK_TOOL_LABELS,
   DEFAULT_ASK_MODEL_ID,
   QA_MODE,
   QA_MODE_HINT,
   AGENT_MODE_HINT,
   OPTIMIZE_PROMPT_HINT,
   attachmentsAfterModeChange,
+  composerToolsForMode,
   availableKnowledgeSelection,
   filterKnowledgeGroups,
   formatRecordTime,
@@ -82,4 +84,12 @@ test('技能批次可循环切换，模型列表与提示词优化使用模拟�
   assert.equal(QA_MODE_HINT, '基于知识库搜索，优先保证回答速度');
   assert.equal(AGENT_MODE_HINT, 'Agent 可自主规划与执行复杂任务');
   assert.equal(OPTIMIZE_PROMPT_HINT, '点我帮你优化提示词');
+  assert.deepEqual(composerToolsForMode(QA_MODE), ['knowledge', 'webSearch', 'deepThink']);
+  assert.deepEqual(composerToolsForMode(AGENT_MODE), ['knowledge', 'skill', 'attachment', 'image', 'deepThink']);
+  assert.equal(ASK_TOOL_LABELS.knowledge, '选择知识库');
+  assert.equal(ASK_TOOL_LABELS.webSearch, '联网搜索');
+  assert.equal(ASK_TOOL_LABELS.deepThink, '深度思考');
+  assert.equal(ASK_TOOL_LABELS.skill, '技能');
+  assert.equal(ASK_TOOL_LABELS.attachment, '上传附件');
+  assert.equal(ASK_TOOL_LABELS.image, '上传图片');
 });

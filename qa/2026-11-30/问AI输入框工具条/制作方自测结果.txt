@@ -1,0 +1,70 @@
+按确认项改问AI输入框内部左下角模式与工具 · 制作方功能回归
+日期：2026-11-30（Asia/Shanghai）
+性质：制作方自测，不是独立验收，不代表验收通过。请勿合并、不要发 Pages、不要操作云效。
+基线：91e3cd57bf173ecac0d9e1a231942a78af3ba373（GitHub main，tree 1ede8994305bc54c0e025e2a693e9b8a7bdb90eb）
+分支：local/ask-ai-composer-toolbar
+工作区：/workspace/kb-ask-ai-toolbar-20261130-8fe4edee
+预览端口：http://127.0.0.1:5178/knowledge-base-prototype/（未占用已占用的 :5173–:5177）
+性质说明：可点击原型，仅模拟数据与模拟交互。禁止使用 Cursor 云端 Agent，改动在盒子本地完成。范围严格限制为已确认的问 AI 输入框交互：把原「+」设置层与输入框内重复 @ 按钮，改为输入框内部左下角的模式名、下拉切换和该模式图标。未把控件做成页面顶部全局栏，也未在输入框上方单独加一行工具条（用户已更正位置）。未改历史抽屉、技能卡片、主侧栏、管理后台、OnlyOffice 蒙层等无关区块，也未新增「信息源」。
+
+命令与计数
+1. node --test src/kb/askComposer.test.mjs src/kb/askAiUpdates.test.mjs
+   结果：通过 11，失败 0。含工具条标签常量与按模式图标顺序、既有知识分组/多选与提示词辅助函数，以及 jsdom 挂载后的 7 项界面用例（已更新覆盖左下角模式切换、图标悬停文案、开关状态、工具条 @ 与输入框内打 @、切回问答清附件/图片、选模型/录音/优化提示词，以及输入框内已无 + 与旧「指定知识库」按钮）。
+2. node --test src/kb/*.test.mjs
+   结果：通过 193，失败 0，取消 0，跳过 0。
+   用例总数与基线相同（193），为更新既有用例而非另增 test 块；覆盖已扩展到本次确认的输入框左下角交互，并回归既有权限、分类、所有者列表、回收站搜索、分享移除、编辑顶栏与历史抽屉等用例。
+   汇总行：tests 193 / suites 7 / pass 193 / fail 0 / skipped 0。
+
+7 项落地说明
+1. 模式名、下拉和该模式图标全部放在输入框内部左下角，即原「+ / @」所在的底栏左侧，属于问 AI 输入区。没有在输入框上方单独加一行工具条，也没有做成页面顶部全局栏。
+2. 左侧显示当前模式名，默认「问答模式」，旁有下拉箭头。点模式名或箭头打开下拉，只用于切换「问答模式 / Agent 模式」，并保留原说明：问答「基于知识库搜索，优先保证回答速度」，Agent「Agent 可自主规划与执行复杂任务」。
+3. 模式名右侧是该模式图标，title 与 aria-label 均为中文。问答模式顺序：选择知识库（@）、联网搜索、深度思考。Agent 模式顺序：选择知识库（@）、技能、上传附件、上传图片、深度思考。两种模式里 @ 都固定在图标最前。
+4. 点工具条 @ 仍走现有流程：先弹知识库列表（模拟数据如「周宁的个人知识库」，未使用「刘思家的个人知识库」），点「从知识库选择更多」再打开三栏多选弹窗。输入框里键盘输入 @ 仍会弹出同一列表。
+5. 联网搜索、深度思考为开关，点图标切换；关为描边图标，开为实心图标并带浅蓝底与描边，aria-pressed 同步。问答模式没有技能、上传附件、上传图片入口。从 Agent 切回问答时清掉已选图片和附件，知识库标签保留。
+6. 输入框仍保留输入、选模型、录音、发送，以及输入文字后的「优化提示词」（悬停仍为「点我帮你优化提示词」，点击先转圈再写入模拟结果）。左下角原「+」和输入框里重复的 @ 按钮已去掉，不再保留空的「+」入口。录音条也不再带「+」。Agent 的「技能」图标打开既有技能窗口。
+7. 未添加「信息源」或其他未商定入口。未改历史抽屉、技能卡片、主侧栏、管理后台、OnlyOffice 蒙层等无关区块。
+
+相关修正
+- 将 hasChips 改成明确布尔值。原写法在 Agent 模式且没有技能/附件/知识标签时，表达式结果为数字 0，React 会在输入框左上角画出「0」。这是切到 Agent 空输入时的既有渲染问题，本次一并修好，不改变有标签时的展示逻辑。
+
+检索到但故意未改
+- 知识库权限、分类、授权弹窗与目录选择逻辑本身。
+- OnlyOffice「OnlyOffice 区域」蒙层：不属于问 AI。
+- 主侧栏、历史抽屉结构与技能卡片批次/换一换。
+- src/App.jsx、src/AdminConsole.jsx 中与问 AI 输入框无关的内容。
+- 文档问 AI 仍使用原 DocumentCapabilityPicker / DocumentKnowledgePicker，未为其扩展问答/Agent、选模型、优化提示词或录音条。
+- 未增加「信息源」、历史置顶/分享、技能市场等未约定项。
+- 未改既有工作区 /workspace/kb-ask-ai-20261127-8fe4edee 与 /workspace/kb-ask-ai-eight-20261127-8fe4edee 及其 evidence。
+
+浏览器核对
+在本机 Vite（http://127.0.0.1:5178/knowledge-base-prototype/，未占用已占用的 :5173、:5174、:5175、:5176、:5177）用无头 Chrome（puppeteer-core + /usr/bin/google-chrome）走主路径。打开前清空 localStorage / sessionStorage。改前对照截取自同一工作区在改动前的基线预览（同一 SHA，端口 :5178）。截图不在本仓库，保存在 /workspace/kb-ask-ai-toolbar-20261130-evidence/：
+- 00-ask-home-before.png
+- 00-ask-composer-before.png
+- 01-ask-home-after.png
+- 01-ask-composer-qa.png
+- 02-mode-dropdown.png
+- 02-mode-dropdown-page.png
+- 03-agent-composer-tools.png
+- 03-agent-tools-page.png
+- 04-toggles-off.png
+- 04-toggles-on.png
+- 05-knowledge-mention-click.png
+- 05-knowledge-mention-click-close.png
+- 05-knowledge-mention-typed.png
+- 05-knowledge-mention-typed-close.png
+- 06-agent-attachments.png
+- 06-qa-attachments-cleared.png
+- 07-model-list.png
+- 07-model-list-page.png
+- 08-recording-bar.png
+- 09-optimize-icon.png
+- 09-optimize-result.png
+- 10-composer-left-no-plus.png
+
+页面核对还确认：控件位于输入框内部左下角；产品主侧栏与会话抽屉仍在；问 AI 页没有「企业知识工作台」「提问、调用技能，或让 AI 直接完成一项工作。」「信息源」；输入框左侧已无「+」和旧的重复 @ 按钮。
+
+未覆盖
+- 制作方自测不是独立验收，也未声称视觉验收通过。完成后等产品设计负责人核对再发布。
+- 无头 Chrome 下操作系统原生 title 气泡通常不会画出，故未提供悬停 tooltip 截图，也不伪造。悬停文案以按钮 title / aria-label 的 DOM 断言和单测为准（选择知识库、联网搜索、深度思考、技能、上传附件、上传图片，以及优化提示词「点我帮你优化提示词」）。
+- 未覆盖真实多窗口并发、本机配额失败、真实录音设备，以及完整移动端视口矩阵。
+- 未发布 GitHub Pages，未合并 PR，未操作云效，未使用 Cursor 云端 Agent。

@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  ArrowClockwise, ArrowUp, Books, ChartBar, Clock, FileText, Image as ImageIcon,
+  ArrowClockwise, ArrowUp, Books, Brain, CaretDown, ChartBar, Clock, FileText, Globe, Image as ImageIcon,
   Microphone, Paperclip, Plus, Robot, SidebarSimple, Sparkle, Square, Translate,
-  TreeStructure, UploadSimple, X,
+  TreeStructure, X,
 } from '@phosphor-icons/react';
 import { can, nodeRole, visibleSpaces } from './store.js';
 import { AI_SKILLS } from './aiCatalog.js';
 import { createSeedHistory, renameHistory, upsertHistory } from './askHistory.js';
 import {
-  AGENT_MODE, AGENT_MODE_HINT, ASK_MODELS, ASK_SKILL_BATCHES, DEFAULT_ASK_MODEL_ID,
+  AGENT_MODE, AGENT_MODE_HINT, ASK_MODELS, ASK_SKILL_BATCHES, ASK_TOOL_LABELS, DEFAULT_ASK_MODEL_ID,
   OPTIMIZE_PROMPT_DELAY_MS, OPTIMIZE_PROMPT_HINT, QA_MODE, QA_MODE_HINT, RECORDING_TRANSCRIPT,
   attachmentsAfterModeChange, availableKnowledgeSelection, formatConversationTime, formatRecordTime,
   isImageAttachment, knowledgeLabel, knowledgePoolFromSelection, modelById, nextSkillBatch, optimizePrompt,
@@ -182,8 +182,8 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
       if (next !== current) current.filter((item) => !next.includes(item)).forEach((item) => { if (item.preview) URL.revokeObjectURL(item.preview); });
       return next;
     });
-    if (nextMode === QA_MODE && (picker === 'slash' || picker === 'capability' || picker === 'settings')) {
-      setPicker(picker === 'settings' ? 'settings' : '');
+    if (nextMode === QA_MODE && (picker === 'slash' || picker === 'capability')) {
+      setPicker('');
     }
   };
   const addFiles = (files, kind) => {
@@ -378,40 +378,28 @@ function useDismiss(open, onClose, root) {
   }, [open, onClose, root]);
 }
 
-function SettingsMenu({ mode, changeMode, webSearch, setWebSearch, deepThink, setDeepThink, onOpenSkills, onUpload, onClose }) {
+function ModeMenu({ mode, changeMode, onClose }) {
   const root = useRef(null);
   useDismiss(true, onClose, root);
+  const options = [
+    { id: QA_MODE, name: '问答模式', hint: QA_MODE_HINT },
+    { id: AGENT_MODE, name: 'Agent 模式', hint: AGENT_MODE_HINT },
+  ];
   return (
-    <section ref={root} className="ai-settings-pop" role="dialog" aria-label="输入设置">
-      <div className="ai-mode-tabs" role="tablist" aria-label="问答模式 / Agent 模式">
-        <button type="button" role="tab" aria-selected={mode === QA_MODE} className={mode === QA_MODE ? 'active' : ''} onClick={() => changeMode(QA_MODE)}>问答模式</button>
-        <button type="button" role="tab" aria-selected={mode === AGENT_MODE} className={mode === AGENT_MODE ? 'active' : ''} onClick={() => changeMode(AGENT_MODE)}>Agent 模式</button>
-      </div>
-      <p className="ai-mode-hint">{mode === QA_MODE ? QA_MODE_HINT : AGENT_MODE_HINT}</p>
-      <div className="ai-settings-list">
-        {mode === QA_MODE ? (
-          <>
-            <label className="ai-settings-switch">
-              <span>联网搜索</span>
-              <input type="checkbox" checked={webSearch} aria-label="联网搜索" onChange={() => setWebSearch((value) => !value)} />
-            </label>
-            <label className="ai-settings-switch">
-              <span>深度思考</span>
-              <input type="checkbox" checked={deepThink} aria-label="深度思考" onChange={() => setDeepThink((value) => !value)} />
-            </label>
-          </>
-        ) : (
-          <>
-            <button type="button" className="ai-settings-action" onClick={onOpenSkills}><Sparkle size={16} />技能</button>
-            <button type="button" className="ai-settings-action" onClick={() => onUpload('file')}><Paperclip size={16} />上传附件</button>
-            <button type="button" className="ai-settings-action" onClick={() => onUpload('image')}><ImageIcon size={16} />上传图片</button>
-            <label className="ai-settings-switch">
-              <span>深度思考</span>
-              <input type="checkbox" checked={deepThink} aria-label="深度思考" onChange={() => setDeepThink((value) => !value)} />
-            </label>
-          </>
-        )}
-      </div>
+    <section ref={root} className="ai-mode-menu" role="listbox" aria-label="选择模式">
+      {options.map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          role="option"
+          aria-selected={item.id === mode}
+          className={item.id === mode ? 'is-selected' : ''}
+          onClick={() => { changeMode(item.id); onClose(); }}
+        >
+          <strong>{item.name}</strong>
+          <small>{item.hint}</small>
+        </button>
+      ))}
     </section>
   );
 }
@@ -451,9 +439,9 @@ function AIComposer({
   const imageInput = useRef(null);
   const showSkills = mode === AGENT_MODE && (picker === 'slash' || picker === 'capability');
   const showMention = picker === 'knowledge';
-  const showSettings = picker === 'settings';
+  const showModeMenu = picker === 'mode';
   const showModels = picker === 'models';
-  const hasChips = knowledge.length || (mode === AGENT_MODE && (skills.length || attachments.length));
+  const hasChips = knowledge.length > 0 || (mode === AGENT_MODE && (skills.length > 0 || attachments.length > 0));
   const visibleSkills = mode === AGENT_MODE ? skills : [];
   const visibleAttachments = mode === AGENT_MODE ? attachments : [];
   const openUpload = (kind) => {
@@ -464,20 +452,6 @@ function AIComposer({
   if (recording !== 'idle') {
     return (
       <div className={`knowledge-ai-composer ai-composer ai-recording-bar${recording === 'stopped' ? ' is-stopped' : ''}`}>
-        <button type="button" className="ai-plus-btn" aria-label="打开设置" title="打开设置" onClick={() => setPicker(showSettings ? '' : 'settings')}><Plus size={18} /></button>
-        {showSettings && (
-          <SettingsMenu
-            mode={mode}
-            changeMode={changeMode}
-            webSearch={webSearch}
-            setWebSearch={setWebSearch}
-            deepThink={deepThink}
-            setDeepThink={setDeepThink}
-            onOpenSkills={() => setPicker('capability')}
-            onUpload={openUpload}
-            onClose={() => setPicker('')}
-          />
-        )}
         <div className={`ai-waveform${recording === 'stopped' ? ' is-paused' : ''}`} aria-hidden="true">
           {Array.from({ length: 24 }, (_, index) => <i key={index} style={{ animationDelay: `${index * 0.08}s` }} />)}
         </div>
@@ -546,30 +520,83 @@ function AIComposer({
       />
       <div className="ai-composer-bottom">
         <div className="ai-composer-controls">
-          <button type="button" className={`ai-plus-btn${showSettings ? ' selected' : ''}`} aria-label="打开设置" title="打开设置" onClick={() => setPicker(showSettings ? '' : 'settings')}>
-            <Plus size={18} />
+          <button
+            type="button"
+            className={`ai-mode-trigger${showModeMenu ? ' selected' : ''}`}
+            aria-haspopup="listbox"
+            aria-expanded={showModeMenu}
+            aria-label="切换模式"
+            title={mode === AGENT_MODE ? 'Agent 模式' : '问答模式'}
+            onClick={() => setPicker(showModeMenu ? '' : 'mode')}
+          >
+            {mode === AGENT_MODE ? 'Agent 模式' : '问答模式'}
+            <CaretDown size={12} weight="bold" />
           </button>
-          <button type="button" className={knowledge.length ? 'selected' : ''} aria-label="指定知识库" title="指定知识库" onClick={() => setPicker(showMention ? '' : 'knowledge')}>
-            <Books size={16} />@
-          </button>
-          {mode === AGENT_MODE && (
-            <button type="button" className="ai-upload-btn" aria-label="上传附件" title="上传附件" onClick={() => openUpload('file')}>
-              <UploadSimple size={16} />
+          {showModeMenu && (
+            <ModeMenu mode={mode} changeMode={changeMode} onClose={() => setPicker('')} />
+          )}
+          <div className="ai-composer-tools" role="toolbar" aria-label="输入工具">
+            <button
+              type="button"
+              className={knowledge.length ? 'selected' : ''}
+              aria-label={ASK_TOOL_LABELS.knowledge}
+              title={ASK_TOOL_LABELS.knowledge}
+              onClick={() => setPicker(showMention ? '' : 'knowledge')}
+            >
+              <span className="ai-tool-at" aria-hidden="true">@</span>
             </button>
-          )}
-          {showSettings && (
-            <SettingsMenu
-              mode={mode}
-              changeMode={changeMode}
-              webSearch={webSearch}
-              setWebSearch={setWebSearch}
-              deepThink={deepThink}
-              setDeepThink={setDeepThink}
-              onOpenSkills={() => setPicker('capability')}
-              onUpload={openUpload}
-              onClose={() => setPicker('')}
-            />
-          )}
+            {mode === QA_MODE && (
+              <button
+                type="button"
+                className={webSearch ? 'is-on' : ''}
+                aria-pressed={webSearch}
+                aria-label={ASK_TOOL_LABELS.webSearch}
+                title={ASK_TOOL_LABELS.webSearch}
+                onClick={() => setWebSearch((value) => !value)}
+              >
+                <Globe size={16} weight={webSearch ? 'fill' : 'regular'} />
+              </button>
+            )}
+            {mode === AGENT_MODE && (
+              <>
+                <button
+                  type="button"
+                  className={visibleSkills.length || showSkills ? 'selected' : ''}
+                  aria-label={ASK_TOOL_LABELS.skill}
+                  title={ASK_TOOL_LABELS.skill}
+                  onClick={() => setPicker(showSkills ? '' : 'capability')}
+                >
+                  <Sparkle size={16} weight="fill" />
+                </button>
+                <button
+                  type="button"
+                  aria-label={ASK_TOOL_LABELS.attachment}
+                  title={ASK_TOOL_LABELS.attachment}
+                  onClick={() => openUpload('file')}
+                >
+                  <Paperclip size={16} />
+                </button>
+                <button
+                  type="button"
+                  aria-label={ASK_TOOL_LABELS.image}
+                  title={ASK_TOOL_LABELS.image}
+                  onClick={() => openUpload('image')}
+                >
+                  <ImageIcon size={16} />
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              className={deepThink ? 'is-on' : ''}
+              aria-pressed={deepThink}
+              aria-label={ASK_TOOL_LABELS.deepThink}
+              title={ASK_TOOL_LABELS.deepThink}
+              onClick={() => setDeepThink((value) => !value)}
+            >
+              <Brain size={16} weight={deepThink ? 'fill' : 'regular'} />
+            </button>
+          </div>
         </div>
         <div className="send-tools">
           {!!message.trim() && (

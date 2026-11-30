@@ -92,17 +92,20 @@ test.describe('问AI八项展示与交互', { timeout: 180000 }, () => {
     return window.document;
   }
 
-  async function openSettings(document) {
-    if (!document.querySelector('[aria-label="输入设置"]')) {
-      await click(api, document.querySelector('[aria-label="打开设置"]'));
+  async function openModeMenu(document) {
+    if (!document.querySelector('[aria-label="选择模式"]')) {
+      await click(api, document.querySelector('[aria-label="切换模式"]'));
     }
-    return document.querySelector('[aria-label="输入设置"]');
+    return document.querySelector('[aria-label="选择模式"]');
   }
 
   async function switchAgent(document) {
-    const settings = document.querySelector('[aria-label="输入设置"]') || await openSettings(document);
-    await click(api, byText(settings, 'Agent 模式'));
-    return document.querySelector('[aria-label="输入设置"]');
+    const menu = document.querySelector('[aria-label="选择模式"]') || await openModeMenu(document);
+    await click(api, byText(menu, 'Agent 模式'));
+  }
+
+  function toolLabels(root) {
+    return [...root.querySelectorAll('.ai-composer-tools [aria-label]')].map((item) => item.getAttribute('aria-label'));
   }
 
   test('问AI首页去掉两处指定文案，并保留技能卡与换一换', async () => {
@@ -188,16 +191,25 @@ test.describe('问AI八项展示与交互', { timeout: 180000 }, () => {
 
   test('@ 知识库先出列表，选择更多支持多选并在输入区展示标签', async () => {
     const document = await mount('#/ask');
-    await click(api, document.querySelector('[aria-label="指定知识库"]'));
-    const list = document.querySelector('[aria-label="选择知识库"]');
+    const atButton = [...document.querySelectorAll('.ai-composer-tools [aria-label="选择知识库"]')][0];
+    assert.ok(atButton);
+    assert.equal(atButton.getAttribute('title'), '选择知识库');
+    await click(api, atButton);
+    const list = document.querySelector('[role="listbox"][aria-label="选择知识库"]');
     assert.ok(list);
     assert.match(list.textContent, /周宁的个人知识库/);
     assert.equal(list.textContent.includes('刘思家'), false);
     assert.match(list.textContent, /从知识库选择更多/);
     await click(api, byText(list, '周宁的个人知识库'));
     assert.match(document.querySelector('.ai-composer-chips')?.textContent || '', /周宁的个人知识库/);
-    await click(api, document.querySelector('[aria-label="指定知识库"]'));
-    await click(api, byText(document.querySelector('[aria-label="选择知识库"]'), '从知识库选择更多'));
+    const textarea = document.querySelector('.ai-composer textarea');
+    await type(api, textarea, '看看@');
+    const typedList = document.querySelector('[role="listbox"][aria-label="选择知识库"]');
+    assert.ok(typedList);
+    assert.match(typedList.textContent, /周宁的个人知识库/);
+    await type(api, textarea, '');
+    await click(api, document.querySelector('.ai-composer-tools [aria-label="选择知识库"]'));
+    await click(api, byText(document.querySelector('[role="listbox"][aria-label="选择知识库"]'), '从知识库选择更多'));
     const dialog = document.querySelector('[role="dialog"][aria-label="选择更多"]');
     assert.ok(dialog);
     assert.match(dialog.textContent, /知识库目录/);
@@ -220,39 +232,88 @@ test.describe('问AI八项展示与交互', { timeout: 180000 }, () => {
     assert.equal(document.querySelector('[role="dialog"][aria-label="选择更多"]'), null);
   });
 
-  test('问答与 Agent 模式菜单规则正确，切回问答会去掉附件', async () => {
+  test('问答与 Agent 模式在输入框左下角切换，切回问答会去掉附件和图片', async () => {
     const document = await mount('#/ask');
-    const settings = await openSettings(document);
-    assert.ok(settings);
-    assert.match(settings.textContent, /基于知识库搜索，优先保证回答速度/);
-    assert.match(settings.textContent, /联网搜索/);
-    assert.match(settings.textContent, /深度思考/);
-    assert.equal(settings.textContent.includes('信息源'), false);
-    assert.equal(settings.textContent.includes('上传附件'), false);
-    assert.equal(document.querySelector('[data-testid="ask-attachment-input"]'), document.querySelector('[data-testid="ask-attachment-input"]'));
-    assert.equal(document.querySelector('[aria-label="上传附件"]') && document.querySelector('.ai-upload-btn'), null);
-    const agent = await switchAgent(document);
-    assert.match(agent.textContent, /Agent 可自主规划与执行复杂任务/);
-    assert.match(agent.textContent, /技能/);
-    assert.match(agent.textContent, /上传附件/);
-    assert.match(agent.textContent, /上传图片/);
-    assert.equal(agent.textContent.includes('信息源'), false);
-    const input = document.querySelector('[data-testid="ask-attachment-input"]');
+    const composer = document.querySelector('.ai-composer, .knowledge-ai-composer');
+    const bottom = composer.querySelector('.ai-composer-bottom');
+    const trigger = document.querySelector('[aria-label="切换模式"]');
+    assert.ok(composer && bottom && trigger);
+    assert.equal(bottom.contains(trigger), true);
+    assert.match(trigger.textContent, /问答模式/);
+    assert.equal(document.querySelector('[aria-label="打开设置"]'), null);
+    assert.equal(document.querySelector('[aria-label="指定知识库"]'), null);
+    assert.equal(composer.querySelector('.ai-plus-btn'), null);
+    assert.deepEqual(toolLabels(composer), ['选择知识库', '联网搜索', '深度思考']);
+    for (const label of ['选择知识库', '联网搜索', '深度思考']) {
+      const button = composer.querySelector(`.ai-composer-tools [aria-label="${label}"]`);
+      assert.equal(button.getAttribute('title'), label);
+    }
+    assert.equal(composer.querySelector('[aria-label="技能"]'), null);
+    assert.equal(composer.querySelector('[aria-label="上传附件"]'), null);
+    assert.equal(composer.querySelector('[aria-label="上传图片"]'), null);
+    assert.equal(askText(document).includes('信息源'), false);
+
+    const web = composer.querySelector('[aria-label="联网搜索"]');
+    const think = composer.querySelector('[aria-label="深度思考"]');
+    assert.equal(web.getAttribute('aria-pressed'), 'false');
+    assert.equal(think.getAttribute('aria-pressed'), 'false');
+    await click(api, web);
+    assert.equal(web.getAttribute('aria-pressed'), 'true');
+    assert.equal(web.classList.contains('is-on'), true);
+    await click(api, think);
+    assert.equal(think.getAttribute('aria-pressed'), 'true');
+    await click(api, web);
+    assert.equal(web.getAttribute('aria-pressed'), 'false');
+
+    const menu = await openModeMenu(document);
+    assert.ok(menu);
+    assert.equal(bottom.contains(menu), true);
+    assert.match(menu.textContent, /问答模式/);
+    assert.match(menu.textContent, /基于知识库搜索，优先保证回答速度/);
+    assert.match(menu.textContent, /Agent 模式/);
+    assert.match(menu.textContent, /Agent 可自主规划与执行复杂任务/);
+    assert.equal(menu.textContent.includes('信息源'), false);
+    await click(api, byText(menu, 'Agent 模式'));
+    assert.match(document.querySelector('[aria-label="切换模式"]')?.textContent || '', /Agent 模式/);
+    assert.equal(document.querySelector('[aria-label="选择模式"]'), null);
+    assert.deepEqual(toolLabels(composer), ['选择知识库', '技能', '上传附件', '上传图片', '深度思考']);
+    assert.equal((composer.textContent || '').trim().startsWith('0'), false);
+    assert.equal(composer.querySelector('[aria-label="联网搜索"]'), null);
+    for (const label of ['选择知识库', '技能', '上传附件', '上传图片', '深度思考']) {
+      const button = composer.querySelector(`.ai-composer-tools [aria-label="${label}"]`);
+      assert.equal(button.getAttribute('title'), label);
+    }
+
+    const fileInput = document.querySelector('[data-testid="ask-attachment-input"]');
+    const imageInput = document.querySelector('[data-testid="ask-image-input"]');
     const file = new api.dom.window.File(['mock'], '调研附件.pdf', { type: 'application/pdf' });
+    const image = new api.dom.window.File(['img'], '示意图.png', { type: 'image/png' });
     await api.act(async () => {
-      Object.defineProperty(input, 'files', { configurable: true, value: [file] });
-      input.dispatchEvent(new api.dom.window.Event('change', { bubbles: true }));
+      Object.defineProperty(fileInput, 'files', { configurable: true, value: [file] });
+      fileInput.dispatchEvent(new api.dom.window.Event('change', { bubbles: true }));
+      Object.defineProperty(imageInput, 'files', { configurable: true, value: [image] });
+      imageInput.dispatchEvent(new api.dom.window.Event('change', { bubbles: true }));
     });
-    assert.match(document.querySelector('.ai-composer-chips')?.textContent || '', /调研附件\.pdf/);
-    await openSettings(document);
-    await click(api, byText(document.querySelector('[aria-label="输入设置"]'), '问答模式'));
-    assert.equal((document.querySelector('.ai-composer-chips')?.textContent || '').includes('调研附件.pdf'), false);
+    const chips = document.querySelector('.ai-composer-chips')?.textContent || '';
+    assert.match(chips, /调研附件\.pdf/);
+    assert.match(chips, /示意图\.png/);
+    await click(api, document.querySelector('.ai-composer-tools [aria-label="选择知识库"]'));
+    await click(api, byText(document.querySelector('[role="listbox"][aria-label="选择知识库"]'), '周宁的个人知识库'));
+    assert.match(document.querySelector('.ai-composer-chips')?.textContent || '', /周宁的个人知识库/);
+    await openModeMenu(document);
+    await click(api, byText(document.querySelector('[aria-label="选择模式"]'), '问答模式'));
+    const after = document.querySelector('.ai-composer-chips')?.textContent || '';
+    assert.equal(after.includes('调研附件.pdf'), false);
+    assert.equal(after.includes('示意图.png'), false);
+    assert.match(after, /周宁的个人知识库/);
+    assert.deepEqual(toolLabels(document.querySelector('.ai-composer')), ['选择知识库', '联网搜索', '深度思考']);
+    assert.equal(document.querySelector('[aria-label="切换模式"]')?.textContent.includes('问答模式'), true);
   });
 
   test('技能窗口仍可通过 Agent 菜单打开，并提供搜索和探索更多', async () => {
     const document = await mount('#/ask');
     await switchAgent(document);
-    await click(api, byText(document.querySelector('[aria-label="输入设置"]'), '技能'));
+    await click(api, document.querySelector('.ai-composer-tools [aria-label="技能"]'));
     const windowEl = document.querySelector('[aria-label="技能"]');
     assert.ok(windowEl);
     assert.equal(windowEl.querySelector('[aria-label="搜索技能"]')?.placeholder, '搜索技能');

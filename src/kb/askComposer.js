@@ -6,6 +6,21 @@ export const AGENT_MODE = 'agent';
 export const QA_MODE_HINT = '基于知识库搜索，优先保证回答速度';
 export const AGENT_MODE_HINT = 'Agent 可自主规划与执行复杂任务';
 export const OPTIMIZE_PROMPT_HINT = '点我帮你优化提示词';
+export const ASK_TOOL_LABELS = {
+  knowledge: '选择知识库',
+  webSearch: '联网搜索',
+  deepThink: '深度思考',
+  skill: '技能',
+  attachment: '上传附件',
+  image: '上传图片',
+};
+
+export function composerToolsForMode(mode) {
+  return mode === AGENT_MODE
+    ? ['knowledge', 'skill', 'attachment', 'image', 'deepThink']
+    : ['knowledge', 'webSearch', 'deepThink'];
+}
+
 export const RECORDING_TRANSCRIPT = '请根据刚才的语音整理三条可执行建议。';
 export const OPTIMIZE_PROMPT_DELAY_MS = 800;
 
