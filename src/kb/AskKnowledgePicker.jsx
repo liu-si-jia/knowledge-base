@@ -5,7 +5,8 @@ import { actualNodes, projectedEntries } from './access.js';
 import ContentIcon from './ContentIcon.jsx';
 import { LibraryIcon } from './libraryIcons.jsx';
 import {
-  filterKnowledgeGroups,
+  filterKnowledgeLibraries,
+  flattenKnowledgeLibraries,
   knowledgeTeamGroups,
   recentKnowledgeItems,
   selectionKey,
@@ -97,12 +98,14 @@ function TreeRows({ state, userId, library, query, selected, onToggle, expanded,
 }
 
 export function KnowledgeMoreDialog({ state, userId, selected, onConfirm, onClose }) {
-  const groups = knowledgeTeamGroups(state, userId);
+  const allLibraries = useMemo(
+    () => flattenKnowledgeLibraries(knowledgeTeamGroups(state, userId)),
+    [state, userId],
+  );
   const [tab, setTab] = useState('directory');
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState(selected);
-  const [teamId, setTeamId] = useState(groups[0]?.id || '');
-  const [libraryId, setLibraryId] = useState(groups[0]?.libraries[0]?.id || '');
+  const [libraryId, setLibraryId] = useState(allLibraries[0]?.id || '');
   const [expanded, setExpanded] = useState(new Set());
   const [showSelected, setShowSelected] = useState(false);
   const nodesBySpace = useMemo(() => {
@@ -110,9 +113,15 @@ export function KnowledgeMoreDialog({ state, userId, selected, onConfirm, onClos
     for (const space of state.spaces) map.set(space.id, actualNodes(state, space, userId));
     return map;
   }, [state, userId]);
-  const visibleGroups = filterKnowledgeGroups(groups, query, nodesBySpace);
-  const activeGroup = visibleGroups.find((group) => group.id === teamId) || visibleGroups[0];
-  const libraries = activeGroup?.libraries || [];
+  const libraries = useMemo(
+    () => filterKnowledgeLibraries(allLibraries, query, nodesBySpace),
+    [allLibraries, query, nodesBySpace],
+  );
+  useEffect(() => {
+    if (!libraries.some((item) => item.id === libraryId)) {
+      setLibraryId(libraries[0]?.id || '');
+    }
+  }, [libraries, libraryId]);
   const library = libraries.find((item) => item.id === libraryId) || libraries[0];
   const recent = recentKnowledgeItems(state, userId).filter((item) => !query.trim() || item.name.toLowerCase().includes(query.trim().toLowerCase()));
   const toggle = (item) => setDraft((current) => toggleKnowledgeSelection(current, item));
@@ -136,7 +145,7 @@ export function KnowledgeMoreDialog({ state, userId, selected, onConfirm, onClos
           </div>
           <label className="ai-more-search">
             <MagnifyingGlass size={15} />
-            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索团队、知识库、知识" aria-label="搜索团队、知识库、知识" />
+            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索知识库、知识" aria-label="搜索知识库、知识" />
           </label>
         </div>
         {tab === 'recent' ? (
@@ -156,14 +165,6 @@ export function KnowledgeMoreDialog({ state, userId, selected, onConfirm, onClos
           </div>
         ) : (
           <div className="ai-more-columns">
-            <section aria-label="团队">
-              {visibleGroups.map((group) => (
-                <button key={group.id} type="button" className={activeGroup?.id === group.id ? 'active' : ''} onClick={() => { setTeamId(group.id); setLibraryId(group.libraries[0]?.id || ''); }}>
-                  <span>{group.name}</span>
-                </button>
-              ))}
-              {!visibleGroups.length && <p className="ai-more-empty">没有匹配的团队</p>}
-            </section>
             <section aria-label="知识库">
               {libraries.map((item) => {
                 const checked = draft.some((entry) => entry.type === 'library' && entry.id === item.id);

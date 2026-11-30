@@ -213,10 +213,14 @@ test.describe('问AI八项展示与交互', { timeout: 180000 }, () => {
     const dialog = document.querySelector('[role="dialog"][aria-label="选择更多"]');
     assert.ok(dialog);
     assert.match(dialog.textContent, /知识库目录/);
-    assert.match(dialog.textContent, /个人/);
-    assert.match(dialog.textContent, /产品团队/);
-    assert.equal(dialog.querySelector('[aria-label="搜索团队、知识库、知识"]')?.placeholder, '搜索团队、知识库、知识');
-    await click(api, byText(dialog.querySelector('[aria-label="团队"]'), '产品团队'));
+    assert.equal(dialog.querySelector('[aria-label="团队"]'), null);
+    assert.equal(dialog.textContent.includes('产品团队'), false);
+    assert.equal(dialog.textContent.includes('交付项目'), false);
+    assert.equal(dialog.textContent.includes('北辰制造'), false);
+    assert.equal(dialog.textContent.includes('没有匹配的团队'), false);
+    assert.equal(dialog.querySelector('[aria-label="搜索知识库、知识"]')?.placeholder, '搜索知识库、知识');
+    const libraryNames = [...dialog.querySelectorAll('.ai-more-library>button>span:not(.library-icon-visual)')].map((item) => item.textContent);
+    assert.deepEqual(libraryNames, ['周宁的个人知识库', '产品手册库', '交付复盘库', '公司协作资料', '组织知识广场']);
     await click(api, dialog.querySelector('[aria-label="选择知识库 产品手册库"]'));
     await click(api, byText(dialog.querySelector('[aria-label="知识库"]'), '产品手册库'));
     const folder = dialog.querySelector('[aria-label="选择 功能说明"]');

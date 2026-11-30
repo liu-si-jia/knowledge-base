@@ -70,17 +70,24 @@ export function knowledgeTeamGroups(state, userId) {
   return groups;
 }
 
-export function filterKnowledgeGroups(groups, query, nodesBySpace = new Map()) {
+export function flattenKnowledgeLibraries(groups) {
+  return groups.flatMap((group) => group.libraries);
+}
+
+export function filterKnowledgeLibraries(libraries, query, nodesBySpace = new Map()) {
   const needle = query.trim().toLowerCase();
-  if (!needle) return groups;
+  if (!needle) return libraries;
+  return libraries.filter((library) => {
+    if (library.name.toLowerCase().includes(needle)) return true;
+    return (nodesBySpace.get(library.id) || []).some((node) => (node.name || '').toLowerCase().includes(needle));
+  });
+}
+
+export function filterKnowledgeGroups(groups, query, nodesBySpace = new Map()) {
   return groups.map((group) => {
-    const teamHit = group.name.toLowerCase().includes(needle);
-    const libraries = group.libraries.filter((library) => {
-      if (teamHit || library.name.toLowerCase().includes(needle)) return true;
-      return (nodesBySpace.get(library.id) || []).some((node) => (node.name || '').toLowerCase().includes(needle));
-    });
-    if (!teamHit && !libraries.length) return null;
-    return { ...group, libraries: teamHit ? group.libraries : libraries };
+    const libraries = filterKnowledgeLibraries(group.libraries, query, nodesBySpace);
+    if (!libraries.length) return null;
+    return { ...group, libraries };
   }).filter(Boolean);
 }
 
