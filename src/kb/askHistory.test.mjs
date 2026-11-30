@@ -21,7 +21,9 @@ test('默认历史按近7天和更早分组，标题彼此区分且完整可读'
   assert.equal(titles.includes('报销需要哪些材料'), true);
   assert.equal(titles.includes('个人知识库里有哪些文件'), true);
   const { recent, earlier } = groupHistory(items, now);
-  assert.deepEqual(recent.map((item) => item.title), ['报销需要哪些材料', '个人知识库里有哪些文件', '知识库怎么授权给同事']);
+  const required = ['报销需要哪些材料', '个人知识库里有哪些文件', '帮我做竞品分析', '看看这张发票', '先看这份材料', '结合库和截图看看', '按库里的材料做分析'];
+  assert.equal(required.every((title) => titles.includes(title)), true);
+  assert.deepEqual(recent.map((item) => item.title), [...required, '知识库怎么授权给同事']);
   assert.deepEqual(earlier.map((item) => item.title), ['竞品分析需要关注哪些维度', '交付复盘的结论怎么整理', '本周待办事项有哪些']);
   assert.equal(recent.every((item) => now - item.updatedAt <= 7 * 24 * 60 * 60 * 1000), true);
   assert.equal(earlier.every((item) => now - item.updatedAt > 7 * 24 * 60 * 60 * 1000), true);

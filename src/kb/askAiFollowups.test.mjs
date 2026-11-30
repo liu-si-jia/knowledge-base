@@ -1,0 +1,154 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createSeedHistory } from './askHistory.js';
+import {
+  AGENT_MODE_PLACEHOLDER,
+  COMPETE_SKILL,
+  CONFIRM_DEMO_QUESTION,
+  CONFIRM_INTRO,
+  HANDBOOK_LIBRARY,
+  PERSONAL_LIBRARY,
+  PRESET_FILE,
+  PRESET_IMAGE,
+  QA_MODE_PLACEHOLDER,
+  REQUIRED_SEED_TITLES,
+  beginRegenerateMessage,
+  buildGeneratedTurn,
+  canSubmitConfirm,
+  cancelAddOption,
+  commitAddOption,
+  confirmFollowupText,
+  copyAnswerText,
+  createConfirmState,
+  finalizeGeneratedMessage,
+  optionsForQuestion,
+  selectConfirmOption,
+  shouldShowConfirmCard,
+  startAddOption,
+  submitConfirm,
+} from './askAiFollowups.js';
+
+const now = Date.UTC(2026, 10, 27, 2, 0, 0);
+
+test('Agent 占位文案只补上「库」，问答占位保持不变', () => {
+  assert.equal(AGENT_MODE_PLACEHOLDER, '输入问题；“/”调用技能，“@”指定知识库');
+  assert.equal(QA_MODE_PLACEHOLDER, '输入问题；“@”指定知识库');
+  assert.equal(AGENT_MODE_PLACEHOLDER.endsWith('知识库'), true);
+});
+
+test('只有竞品分析技能且为演示文案时才出确认卡片', () => {
+  assert.equal(shouldShowConfirmCard({ skills: [COMPETE_SKILL], question: CONFIRM_DEMO_QUESTION }), true);
+  assert.equal(shouldShowConfirmCard({ skills: [COMPETE_SKILL], question: '按这个库里的材料做分析' }), false);
+  assert.equal(shouldShowConfirmCard({ skills: [COMPETE_SKILL], knowledge: [HANDBOOK_LIBRARY], question: '按这个库里的材料做分析' }), false);
+  assert.equal(shouldShowConfirmCard({ skills: [], question: CONFIRM_DEMO_QUESTION }), false);
+  assert.equal(shouldShowConfirmCard({ skills: ['会议纪要'], question: '报销需要哪些材料' }), false);
+});
+
+test('确认卡片走通未选禁用、单选、添加取消与确认、提交续写', () => {
+  let confirm = createConfirmState();
+  assert.equal(canSubmitConfirm(confirm), false);
+  confirm = selectConfirmOption(confirm, 'q1', 'q1-c');
+  assert.equal(canSubmitConfirm(confirm), false);
+  confirm = startAddOption(confirm, 'q2');
+  confirm = cancelAddOption({ ...confirm, draft: '会被丢掉' });
+  assert.equal(confirm.addingQuestionId, '');
+  assert.equal((confirm.extras.q2 || []).length, 0);
+  assert.equal(confirm.answers.q2, '');
+  confirm = startAddOption(confirm, 'q2');
+  confirm = commitAddOption({ ...confirm, draft: '华东市场' }, 'q2', '华东市场');
+  const added = optionsForQuestion({ id: 'q2', options: [] }, confirm).find((item) => item.label.includes('华东市场'));
+  // optionsForQuestion needs full question; use confirm extras directly
+  assert.equal(confirm.extras.q2[0].label, 'F. 华东市场');
+  assert.equal(confirm.answers.q2, confirm.extras.q2[0].id);
+  assert.equal(canSubmitConfirm(confirm), true);
+  confirm = submitConfirm(confirm);
+  assert.equal(confirm.submitted, true);
+  assert.match(confirm.followup, /已收到你的确认：分析对象是某个地区\/市场的竞争格局，用途是华东市场/);
+  assert.equal(confirmFollowupText(confirm), confirm.followup);
+  assert.equal(canSubmitConfirm(confirm), false);
+});
+
+test('重新回答会清掉确认选择和续写，复制文本包含已选选项', () => {
+  let confirm = selectConfirmOption(createConfirmState(), 'q1', 'q1-c');
+  confirm = selectConfirmOption(confirm, 'q2', 'q2-a');
+  confirm = submitConfirm(confirm);
+  const message = {
+    question: CONFIRM_DEMO_QUESTION,
+    skills: [COMPETE_SKILL],
+    answer: { text: CONFIRM_INTRO, citations: [] },
+    confirm,
+    status: 'ready',
+  };
+  const copied = copyAnswerText(message, CONFIRM_INTRO);
+  assert.match(copied, /我会先加载竞品分析技能/);
+  assert.match(copied, /这次想分析的对象是什么？/);
+  assert.match(copied, /C\. 某个地区\/市场的竞争格局/);
+  assert.match(copied, /A\. 做决策/);
+  assert.match(copied, /已收到你的确认/);
+  const pending = beginRegenerateMessage(message);
+  assert.equal(pending.status, 'regenerating');
+  assert.equal(pending.confirm.submitted, false);
+  assert.equal(pending.confirm.followup, '');
+  assert.equal(pending.confirm.answers.q1, '');
+  assert.equal(pending.answer.text, '');
+  const done = finalizeGeneratedMessage(pending);
+  assert.equal(done.status, 'ready');
+  assert.equal(done.answer.text, CONFIRM_INTRO);
+  assert.equal(done.confirm.submitted, false);
+});
+
+test('普通回复重新生成会在原答案上加上（重新生成）标记', () => {
+  const message = { question: '报销需要哪些材料', skills: [], answer: { text: '模拟回答：差旅报销需要发票。', citations: [] }, confirm: null, status: 'ready' };
+  const pending = beginRegenerateMessage(message);
+  const done = finalizeGeneratedMessage(pending);
+  assert.match(done.answer.text, /（重新生成）/);
+  assert.equal(done.confirm, null);
+});
+
+test('5.5 预置会话覆盖五类及两种组合，且只有竞品分析演示带确认卡片', () => {
+  const items = createSeedHistory(now);
+  const byTitle = Object.fromEntries(items.map((item) => [item.title, item]));
+  assert.equal(REQUIRED_SEED_TITLES.every((title) => byTitle[title]), true);
+  const reimburse = byTitle['报销需要哪些材料'].messages[0];
+  assert.equal(reimburse.skills.length, 0);
+  assert.equal(reimburse.knowledge.length, 0);
+  assert.equal((reimburse.attachments || []).length, 0);
+  assert.equal(reimburse.confirm, null);
+  const personal = byTitle['个人知识库里有哪些文件'].messages[0];
+  assert.deepEqual(personal.knowledge.map((item) => item.name), [PERSONAL_LIBRARY.name]);
+  const compete = byTitle['帮我做竞品分析'].messages[0];
+  assert.deepEqual(compete.skills, [COMPETE_SKILL]);
+  assert.equal(compete.question, CONFIRM_DEMO_QUESTION);
+  assert.equal(compete.confirm.submitted, false);
+  assert.equal(shouldShowConfirmCard(compete), true);
+  const invoice = byTitle['看看这张发票'].messages[0];
+  assert.equal(invoice.attachments[0].name, PRESET_IMAGE.name);
+  assert.equal(invoice.attachments[0].kind, 'image');
+  const file = byTitle['先看这份材料'].messages[0];
+  assert.equal(file.attachments[0].name, PRESET_FILE.name);
+  assert.equal(file.attachments[0].sizeLabel, '1.2 MB');
+  const comboShot = byTitle['结合库和截图看看'].messages[0];
+  assert.equal(comboShot.knowledge[0].name, '产品手册库');
+  assert.equal(comboShot.attachments[0].kind, 'image');
+  const comboSkill = byTitle['按库里的材料做分析'].messages[0];
+  assert.deepEqual(comboSkill.skills, [COMPETE_SKILL]);
+  assert.equal(comboSkill.knowledge[0].name, '产品手册库');
+  assert.equal(comboSkill.confirm, null);
+  assert.equal(shouldShowConfirmCard(comboSkill), false);
+});
+
+test('现场发送构建的回合先进入生成中，确认卡片内容不提前露出', () => {
+  const turn = buildGeneratedTurn({
+    question: CONFIRM_DEMO_QUESTION,
+    skills: [COMPETE_SKILL],
+    answer: { text: 'should not flash', citations: [] },
+  });
+  assert.equal(turn.status, 'generating');
+  assert.equal(turn.answer.text, '');
+  assert.equal(turn.pendingAnswer.text, CONFIRM_INTRO);
+  const ready = finalizeGeneratedMessage(turn);
+  assert.equal(ready.status, 'ready');
+  assert.equal(ready.answer.text, CONFIRM_INTRO);
+  assert.equal(ready.confirm.submitted, false);
+  assert.equal(ready.pendingAnswer, undefined);
+});

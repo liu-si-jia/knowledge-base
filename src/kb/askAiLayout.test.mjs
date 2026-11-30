@@ -25,7 +25,7 @@ test('问AI页样式令牌与18px左缘写入 askAi.css，且不改全局 knowle
   assert.match(css, /height:\s*100%\s*!important/);
   assert.match(css, /padding:\s*16px 18px 8px 18px\s*!important/);
   assert.match(css, /\.knowledge-ai-workspace \.ai-composer-bottom\{[\s\S]*?padding:\s*0 10px 8px 10px\s*!important/);
-  assert.match(css, /\.knowledge-ai-workspace \.ai-mode-trigger\{[\s\S]*?padding:\s*0 6px 0 8px\s*!important/);
+  assert.match(css, /\.knowledge-ai-workspace \.ai-mode-trigger\{[\s\S]*?padding:\s*0 8px\s*!important/);
   assert.match(css, /\.ai-workbench-main\s*>\s*\.ai-welcome[\s\S]*?width:\s*var\(--ai-content-max\)/);
   assert.match(css, /\.ai-workbench-main\s*>\s*\.ai-thread[\s\S]*?width:\s*var\(--ai-content-max\)/);
   assert.match(css, /\.ai-workbench-main \.knowledge-ai-composer[\s\S]*?width:\s*var\(--ai-content-max\)/);

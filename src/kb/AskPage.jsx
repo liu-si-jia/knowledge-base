@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  ArrowClockwise, ArrowUp, Books, Brain, CaretDown, ChartBar, Clock, FileText, Globe, Image as ImageIcon,
-  Microphone, Paperclip, Plus, Robot, SidebarSimple, Sparkle, Square, Translate,
-  TreeStructure, X,
+  ArrowClockwise, ArrowUp, Books, Brain, CaretDoubleLeft, CaretDoubleRight, CaretDown, CaretUp,
+  ChartBar, Check, Clock, Copy, FileText, Globe, Image as ImageIcon, ListChecks, Microphone,
+  Paperclip, Plus, Robot, Sparkle, Square, Translate, TreeStructure, X,
 } from '@phosphor-icons/react';
 import { can, nodeRole, visibleSpaces } from './store.js';
 import { AI_SKILLS } from './aiCatalog.js';
@@ -14,11 +14,20 @@ import {
   isImageAttachment, knowledgeLabel, knowledgePoolFromSelection, modelById, nextSkillBatch, optimizePrompt,
   selectionKey, toggleKnowledgeSelection,
 } from './askComposer.js';
+import {
+  AGENT_MODE_PLACEHOLDER, ASK_COPIED_MS, CONFIRM_HEAD, CONFIRM_QUESTIONS, CONFIRM_TITLE,
+  PRESET_FILE, PRESET_IMAGE, QA_MODE_PLACEHOLDER, askGenerateDelay, attachmentPreview,
+  beginRegenerateMessage, buildGeneratedTurn, canSubmitConfirm, cancelAddOption, changeAddDraft,
+  commitAddOption, copyAnswerText, finalizeGeneratedMessage, optionsForQuestion, selectConfirmOption,
+  shouldShowConfirmCard, snapshotAttachments, startAddOption, submitConfirm, toggleConfirmExpanded,
+  userMessageHasBlocks,
+} from './askAiFollowups.js';
 import AskHistoryPanel from './AskHistoryPanel.jsx';
 import AskKnowledgePicker from './AskKnowledgePicker.jsx';
 import AskSkillPicker from './AskSkillPicker.jsx';
 import ContentIcon from './ContentIcon.jsx';
 import { LibraryIcon } from './libraryIcons.jsx';
+import { publicAsset } from '../publicAsset.js';
 import './askAi.css';
 
 const CARD_ICONS = {
@@ -57,7 +66,14 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
   const [history, setHistory] = useState(() => createSeedHistory());
   const [activeId, setActiveId] = useState('');
   const [notice, setNotice] = useState('');
+  const [copiedId, setCopiedId] = useState('');
   const pool = knowledgePoolFromSelection(state, userId, knowledge);
+  const generateTimers = useRef([]);
+  const copiedTimer = useRef(0);
+  const activeIdRef = useRef(activeId);
+  activeIdRef.current = activeId;
+  const historyRef = useRef(history);
+  historyRef.current = history;
 
   useEffect(() => {
     if (recording !== 'recording') return undefined;
@@ -68,8 +84,30 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
   const attachmentsRef = useRef(attachments);
   attachmentsRef.current = attachments;
   useEffect(() => () => {
-    attachmentsRef.current.forEach((item) => { if (item.preview) URL.revokeObjectURL(item.preview); });
+    attachmentsRef.current.forEach((item) => { if (item.preview && item.preview.startsWith('blob:')) URL.revokeObjectURL(item.preview); });
+    generateTimers.current.forEach((timer) => window.clearTimeout(timer));
+    if (copiedTimer.current) window.clearTimeout(copiedTimer.current);
   }, []);
+
+  const persistThread = (nextMessages, conversation = {}) => {
+    const conversationId = conversation.id || activeIdRef.current;
+    setMessages(nextMessages);
+    if (!conversationId) return conversationId;
+    const title = conversation.title || historyRef.current.find((item) => item.id === conversationId)?.title || nextMessages[0]?.question;
+    setHistory((current) => upsertHistory(current, { id: conversationId, title, messages: nextMessages }));
+    return conversationId;
+  };
+
+  const scheduleFinalize = (turnId, conversationId, title) => {
+    const timer = window.setTimeout(() => {
+      setMessages((current) => {
+        const next = current.map((item) => (item.id === turnId ? finalizeGeneratedMessage(item) : item));
+        persistThread(next, { id: conversationId, title });
+        return next;
+      });
+    }, askGenerateDelay());
+    generateTimers.current.push(timer);
+  };
 
   const startNew = () => {
     setMessages([]);
@@ -78,7 +116,7 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
     setPicker('');
     setSkills([]);
     setAttachments((current) => {
-      current.forEach((item) => { if (item.preview) URL.revokeObjectURL(item.preview); });
+      current.forEach((item) => { if (item.preview && item.preview.startsWith('blob:')) URL.revokeObjectURL(item.preview); });
       return [];
     });
     setRecording('idle');
@@ -89,39 +127,86 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
   const submit = (given) => {
     const question = (given ?? message).replace(/[/@]$/, '').trim();
     if (!question) return;
+    const usedSkills = mode === AGENT_MODE ? [...skills] : [];
+    const usedKnowledge = [...knowledge];
+    const usedAttachments = snapshotAttachments(attachments);
+    const showConfirm = shouldShowConfirmCard({ skills: usedSkills, question });
     const answer = mockAnswer(state, userId, pool, question);
-    const task = skills.length && mode === AGENT_MODE
+    const task = usedSkills.length && !showConfirm
       ? {
-        title: skills[0],
+        title: usedSkills[0],
         status: '已完成',
-        output: skills[0] === '会议纪要'
+        output: usedSkills[0] === '会议纪要'
           ? '已生成会议结论、待办和负责人。'
-          : `已基于 ${knowledge.length ? knowledge.map((item) => knowledgeLabel(state, item)).join('、') : '全部可见知识'} 生成可继续编辑的结果。`,
+          : `已基于 ${usedKnowledge.length ? usedKnowledge.map((item) => knowledgeLabel(state, item)).join('、') : '全部可见知识'} 生成可继续编辑的结果。`,
       }
       : null;
     const turn = {
-      id: Date.now(),
-      question,
-      answer,
-      task,
-      skills: mode === AGENT_MODE ? [...skills] : [],
-      knowledge: [...knowledge],
-      webSearch: mode === QA_MODE && webSearch,
-      deepThink,
-      modelId,
-      mode,
+      id: `ask-turn-${Date.now()}`,
+      ...buildGeneratedTurn({
+        question,
+        skills: usedSkills,
+        knowledge: usedKnowledge,
+        attachments: usedAttachments,
+        answer,
+        extras: {
+          webSearch: mode === QA_MODE && webSearch,
+          deepThink,
+          modelId,
+          mode,
+          task,
+        },
+      }),
     };
     const nextMessages = [...messages, turn];
     const conversationId = activeId || `ask-live-${turn.id}`;
     const title = messages.length ? (history.find((item) => item.id === conversationId)?.title || question) : question;
-    const conversation = { id: conversationId, title, messages: nextMessages };
-    setMessages(nextMessages);
+    persistThread(nextMessages, { id: conversationId, title });
     setActiveId(conversationId);
-    setHistory((current) => upsertHistory(current, conversation));
     setMessage('');
     setPicker('');
+    setSkills([]);
+    setKnowledge([]);
+    setAttachments([]);
     setRecording('idle');
     setRecordSeconds(0);
+    scheduleFinalize(turn.id, conversationId, title);
+  };
+
+  const regenerate = (turnId) => {
+    setCopiedId('');
+    const conversationId = activeIdRef.current;
+    const title = historyRef.current.find((item) => item.id === conversationId)?.title;
+    setMessages((current) => {
+      const next = current.map((item) => (item.id === turnId ? beginRegenerateMessage(item) : item));
+      persistThread(next, { id: conversationId, title });
+      scheduleFinalize(turnId, conversationId, title);
+      return next;
+    });
+  };
+
+  const patchMessage = (turnId, mapper) => {
+    const conversationId = activeIdRef.current;
+    const title = historyRef.current.find((item) => item.id === conversationId)?.title;
+    setMessages((current) => {
+      const next = current.map((item) => (item.id === turnId ? mapper(item) : item));
+      persistThread(next, { id: conversationId, title });
+      return next;
+    });
+  };
+
+  const copyMessage = async (item, visibleText) => {
+    const text = copyAnswerText(item, visibleText);
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
+    } catch {
+      // Prototype: still show success feedback even if the clipboard API is unavailable.
+    }
+    setCopiedId(item.id);
+    if (copiedTimer.current) window.clearTimeout(copiedTimer.current);
+    copiedTimer.current = window.setTimeout(() => {
+      setCopiedId((current) => (current === item.id ? '' : current));
+    }, ASK_COPIED_MS);
   };
 
   const openHistory = (item) => {
@@ -131,7 +216,7 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
     setPicker('');
     setSkills([]);
     setAttachments((current) => {
-      current.forEach((entry) => { if (entry.preview) URL.revokeObjectURL(entry.preview); });
+      current.forEach((entry) => { if (entry.preview && entry.preview.startsWith('blob:')) URL.revokeObjectURL(entry.preview); });
       return [];
     });
     setRecording('idle');
@@ -179,10 +264,10 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
     setMode(nextMode);
     setAttachments((current) => {
       const next = attachmentsAfterModeChange(nextMode, current);
-      if (next !== current) current.filter((item) => !next.includes(item)).forEach((item) => { if (item.preview) URL.revokeObjectURL(item.preview); });
+      if (next !== current) current.filter((item) => !next.includes(item)).forEach((item) => { if (item.preview && item.preview.startsWith('blob:')) URL.revokeObjectURL(item.preview); });
       return next;
     });
-    if (nextMode === QA_MODE && (picker === 'slash' || picker === 'capability')) {
+    if (nextMode === QA_MODE && (picker === 'slash' || picker === 'capability' || picker === 'preset-image' || picker === 'preset-file')) {
       setPicker('');
     }
   };
@@ -193,13 +278,25 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
       file,
       kind: kind || (isImageAttachment(file) ? 'image' : 'file'),
       preview: isImageAttachment(file) ? URL.createObjectURL(file) : '',
+      size: file.size,
     }));
     if (incoming.length) setAttachments((current) => [...current, ...incoming]);
+  };
+  const addPreset = (preset) => {
+    setAttachments((current) => [
+      ...current,
+      {
+        ...preset,
+        id: `${preset.id}-${Date.now()}`,
+        preview: preset.src ? publicAsset(preset.src) : '',
+      },
+    ]);
+    setPicker('');
   };
   const removeAttachment = (id) => {
     setAttachments((current) => {
       const target = current.find((item) => item.id === id);
-      if (target?.preview) URL.revokeObjectURL(target.preview);
+      if (target?.preview && target.preview.startsWith('blob:')) URL.revokeObjectURL(target.preview);
       return current.filter((item) => item.id !== id);
     });
   };
@@ -223,7 +320,9 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
         <aside className="ai-session-drawer" aria-label="会话抽屉">
           <header className="ai-session-drawer-head">
             <strong>问 AI</strong>
-            <button type="button" aria-label="收起侧边栏" title="收起侧边栏" onClick={() => setDrawerOpen(false)}><SidebarSimple size={18} /></button>
+            <HoverTip label="收起历史记录" placement="below">
+              <button type="button" aria-label="收起历史记录" title="收起历史记录" onClick={() => setDrawerOpen(false)}><CaretDoubleLeft size={18} /></button>
+            </HoverTip>
           </header>
           <button type="button" className="ai-session-new" onClick={startNew}>
             <Plus size={16} />新会话
@@ -244,11 +343,19 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
       )}
       <div className="ai-workbench-main">
         <header className="ai-workbench-header">
-          <div className="ai-workbench-tools">
-            {!drawerOpen && <button type="button" aria-label="展开侧边栏" title="展开侧边栏" onClick={() => setDrawerOpen(true)}><SidebarSimple size={18} /></button>}
-            <button type="button" aria-label="展开历史记录" title="展开历史记录" onClick={openHistoryDrawer}><Clock size={18} /></button>
-            <button type="button" aria-label="新建会话" title="新建会话" onClick={startNew}><Plus size={18} /></button>
-          </div>
+          {!drawerOpen && (
+            <div className="ai-workbench-tools">
+              <HoverTip label="展开历史记录" placement="below">
+                <button type="button" aria-label="展开历史记录" title="展开历史记录" onClick={() => setDrawerOpen(true)}><CaretDoubleRight size={18} /></button>
+              </HoverTip>
+              <HoverTip label="展开历史记录" placement="below">
+                <button type="button" aria-label="展开历史记录" title="展开历史记录" onClick={openHistoryDrawer}><Clock size={18} /></button>
+              </HoverTip>
+              <HoverTip label="新建会话" placement="below">
+                <button type="button" aria-label="新建会话" title="新建会话" onClick={startNew}><Plus size={18} /></button>
+              </HoverTip>
+            </div>
+          )}
           {!!messages.length && (
             <div className="ai-thread-heading">
               <h1>{activeConversation?.title || messages[0]?.question || '会话'}</h1>
@@ -283,42 +390,18 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
         {!!messages.length && (
           <main className="ai-thread" aria-live="polite">
             {messages.map((item) => (
-              <article key={item.id} className="ai-turn">
-                <div className="knowledge-ai-user">{item.question}</div>
-                <div className="ai-answer-card">
-                  <div className="answer-brand">
-                    <span><Robot size={18} /></span>
-                    <div>
-                      <strong>知识库助手</strong>
-                      <small>
-                        {item.knowledge?.length ? `已引用 ${item.knowledge.map((entry) => knowledgeLabel(state, entry)).join('、')}` : '已检索全部可见知识'}
-                        {item.webSearch ? ' · 已开启联网搜索' : ''}
-                        {item.deepThink ? ' · 已开启深度思考' : ''}
-                      </small>
-                    </div>
-                  </div>
-                  <p>{answerAllowed(state, userId, item.answer) ? item.answer.text : '来源权限已变化，此回答暂不可查看。'}</p>
-                  {item.task && (
-                    <div className="ai-task-result">
-                      <span>任务结果</span>
-                      <strong>{item.task.title}</strong>
-                      <em>{item.task.status}</em>
-                      <p>{item.task.output}</p>
-                      <button type="button" onClick={() => setNotice('结果已保存到本次对话，可继续编辑或引用。')}>查看结果</button>
-                    </div>
-                  )}
-                  <div className="kb-citations">
-                    {(item.answer?.citations || []).filter((cite) => can(nodeRole(state, state.nodes.find((node) => node.id === cite.id), userId), 'view')).map((cite) => (
-                      <button key={cite.id} type="button" onClick={() => onOpen(cite.id)}><FileText size={14} />{cite.name}</button>
-                    ))}
-                  </div>
-                  <footer>
-                    <button type="button" onClick={() => setNotice('回答已复制')}>复制</button>
-                    <button type="button" onClick={() => setMessage(`请继续展开：${item.question}`)}>继续追问</button>
-                    <button type="button" onClick={() => setNotice('已收到反馈')}>有帮助</button>
-                  </footer>
-                </div>
-              </article>
+              <ThreadTurn
+                key={item.id}
+                item={item}
+                state={state}
+                userId={userId}
+                onOpen={onOpen}
+                answerAllowed={answerAllowed}
+                copied={copiedId === item.id}
+                onCopy={copyMessage}
+                onRegenerate={regenerate}
+                onConfirm={(mapper) => patchMessage(item.id, mapper)}
+              />
             ))}
           </main>
         )}
@@ -344,6 +427,7 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
           sendRecording={sendRecording}
           attachments={attachments}
           addFiles={addFiles}
+          addPreset={addPreset}
           removeAttachment={removeAttachment}
           picker={picker}
           setPicker={setPicker}
@@ -364,6 +448,248 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
   );
 }
 
+function HoverTip({ label, placement = 'below', children }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <span
+      className="ai-hover-anchor"
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+      onFocusCapture={() => setOpen(true)}
+      onBlurCapture={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
+    >
+      {children}
+      {open && label ? <span className={`ai-hover-tip is-${placement}`} role="tooltip">{label}</span> : null}
+    </span>
+  );
+}
+
+function UserBubble({ item, state }) {
+  const images = (item.attachments || []).filter((entry) => entry.kind === 'image');
+  const files = (item.attachments || []).filter((entry) => entry.kind !== 'image');
+  const skills = item.skills || [];
+  const knowledge = item.knowledge || [];
+  const rich = userMessageHasBlocks(item);
+  const shownImages = images.length > 4 ? images.slice(0, 4) : images;
+  const extra = images.length > 4 ? images.length - 4 : 0;
+  return (
+    <div className={`knowledge-ai-user${rich ? ' has-blocks' : ''}`}>
+      {!!images.length && (
+        <div className={`ai-user-images${images.length === 1 ? ' is-single' : ' is-grid'}`}>
+          {shownImages.map((image, index) => {
+            const src = attachmentPreview(image, publicAsset);
+            const isLastOverflow = extra && index === shownImages.length - 1;
+            return src ? (
+              isLastOverflow ? (
+                <span className="ai-user-more" key={image.id}>+{extra}</span>
+              ) : (
+                <img key={image.id} className={images.length === 1 ? undefined : 'ai-user-thumb'} src={src} alt={image.name || ''} />
+              )
+            ) : (
+              <span className={images.length === 1 ? 'ai-user-thumb' : 'ai-user-thumb'} key={image.id} aria-label={image.name}><ImageIcon size={20} /></span>
+            );
+          })}
+        </div>
+      )}
+      {!!files.length && (
+        <div className="ai-user-files">
+          {files.map((file) => (
+            <div className="ai-user-file" key={file.id}>
+              <span className="ai-user-file-icon" aria-hidden="true"><FileText size={16} /></span>
+              <span>
+                <strong>{file.name}</strong>
+                {file.sizeLabel ? <small>{file.sizeLabel}</small> : null}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      {!!(skills.length || knowledge.length) && (
+        <div className="ai-user-chips">
+          {skills.map((skill) => (
+            <span className="ai-user-chip is-skill" key={`skill-${skill}`}>
+              <Sparkle size={14} weight="fill" />
+              <span>{skill}</span>
+            </span>
+          ))}
+          {knowledge.map((entry) => (
+            <span className="ai-user-chip is-knowledge" key={selectionKey(entry)}>
+              {entry.type === 'library'
+                ? <LibraryIcon library={state.spaces.find((space) => space.id === entry.id)} size={14} />
+                : <ContentIcon node={state.nodes.find((node) => node.id === entry.id) || { type: 'doc', name: entry.name }} size={14} />}
+              <span>{knowledgeLabel(state, entry)}</span>
+            </span>
+          ))}
+        </div>
+      )}
+      {item.question ? <p className="ai-user-text">{item.question}</p> : null}
+    </div>
+  );
+}
+
+function ThreadTurn({ item, state, userId, onOpen, answerAllowed, copied, onCopy, onRegenerate, onConfirm }) {
+  const generating = item.status === 'generating' || item.status === 'regenerating';
+  const allowed = !generating && answerAllowed(state, userId, item.answer);
+  const visibleText = generating ? '' : (allowed ? item.answer?.text : '来源权限已变化，此回答暂不可查看。');
+  return (
+    <article className="ai-turn">
+      <UserBubble item={item} state={state} />
+      <div className="ai-answer-card">
+        <div className="answer-brand">
+          <span><Robot size={18} /></span>
+          <div>
+            <strong>知识库助手</strong>
+            <small>
+              {item.knowledge?.length ? `已引用 ${item.knowledge.map((entry) => knowledgeLabel(state, entry)).join('、')}` : '已检索全部可见知识'}
+              {item.webSearch ? ' · 已开启联网搜索' : ''}
+              {item.deepThink ? ' · 已开启深度思考' : ''}
+            </small>
+          </div>
+        </div>
+        {generating ? (
+          <div className="ai-answer-pending">
+            <span className="ai-answer-spinner" aria-hidden="true" />
+            <span>{item.status === 'regenerating' ? '正在重新生成…' : '正在生成…'}</span>
+          </div>
+        ) : (
+          <>
+            {visibleText ? <p>{visibleText}</p> : null}
+            {item.task && !item.confirm && (
+              <div className="ai-task-result">
+                <span>任务结果</span>
+                <strong>{item.task.title}</strong>
+                <em>{item.task.status}</em>
+                <p>{item.task.output}</p>
+              </div>
+            )}
+            {item.confirm && (
+              <ConfirmCard
+                confirm={item.confirm}
+                hint={item.confirm.followup ? '' : item.confirmHint}
+                onChange={(next) => onConfirm((current) => ({ ...current, confirm: next }))}
+              />
+            )}
+            {item.confirm?.followup ? <p className="ai-confirm-followup">{item.confirm.followup}</p> : null}
+            <div className="kb-citations">
+              {(item.answer?.citations || []).filter((cite) => can(nodeRole(state, state.nodes.find((node) => node.id === cite.id), userId), 'view')).map((cite) => (
+                <button key={cite.id} type="button" onClick={() => onOpen(cite.id)}><FileText size={14} />{cite.name}</button>
+              ))}
+            </div>
+            <div className="ai-answer-actions">
+              <HoverTip label={copied ? '已复制' : '复制'} placement="above">
+                <button type="button" aria-label="复制" title="复制" onClick={() => onCopy(item, visibleText)}><Copy size={16} /></button>
+              </HoverTip>
+              <HoverTip label="重新回答" placement="above">
+                <button type="button" aria-label="重新回答" title="重新回答" onClick={() => onRegenerate(item.id)}><ArrowClockwise size={16} /></button>
+              </HoverTip>
+            </div>
+          </>
+        )}
+      </div>
+    </article>
+  );
+}
+
+function ConfirmCard({ confirm, hint, onChange }) {
+  const readonly = confirm.submitted;
+  return (
+    <div className="ai-confirm-wrap">
+      <button
+        type="button"
+        className="ai-confirm-toggle"
+        aria-expanded={confirm.expanded}
+        onClick={() => onChange(toggleConfirmExpanded(confirm))}
+      >
+        <ListChecks size={16} />
+        <span>{CONFIRM_HEAD}</span>
+        {!confirm.expanded && (
+          <em className={`ai-confirm-state${readonly ? ' is-done' : ''}`}>{readonly ? '已提交' : '未提交'}</em>
+        )}
+        <span className="ai-confirm-caret">{confirm.expanded ? <CaretUp size={16} /> : <CaretDown size={16} />}</span>
+      </button>
+      {confirm.expanded && (
+        <section className={`ai-confirm-card${readonly ? ' is-readonly' : ''}`} aria-label={CONFIRM_TITLE}>
+          <div className="ai-confirm-title">{CONFIRM_TITLE}</div>
+          <div className="ai-confirm-body">
+            {CONFIRM_QUESTIONS.map((question) => (
+              <div className="ai-confirm-question" key={question.id}>
+                <p>{question.title}</p>
+                <div className="ai-confirm-options" role="radiogroup" aria-label={question.title}>
+                  {optionsForQuestion(question, confirm).map((option) => {
+                    const selected = confirm.answers[question.id] === option.id;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        className={`ai-confirm-option${selected ? ' is-selected' : ''}`}
+                        disabled={readonly}
+                        onClick={() => onChange(selectConfirmOption(confirm, question.id, option.id))}
+                        onKeyDown={(event) => {
+                          if (event.key === ' ' || event.key === 'Enter') {
+                            event.preventDefault();
+                            onChange(selectConfirmOption(confirm, question.id, option.id));
+                          }
+                        }}
+                      >
+                        <i className="ai-confirm-dot" aria-hidden="true" />
+                        {option.label}
+                      </button>
+                    );
+                  })}
+                  {!readonly && confirm.addingQuestionId !== question.id && (
+                    <button type="button" className="ai-confirm-add" onClick={() => onChange(startAddOption(confirm, question.id))}>
+                      <Plus size={14} />添加选项
+                    </button>
+                  )}
+                </div>
+                {!readonly && confirm.addingQuestionId === question.id && (
+                  <div className="ai-confirm-input">
+                    <i className="ai-confirm-dot" aria-hidden="true" />
+                    <input
+                      value={confirm.draft}
+                      placeholder="请输入"
+                      aria-label="请输入"
+                      autoFocus
+                      onChange={(event) => onChange(changeAddDraft(confirm, event.target.value))}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault();
+                          onChange(commitAddOption(confirm, question.id, confirm.draft));
+                        }
+                        if (event.key === 'Escape') {
+                          event.preventDefault();
+                          onChange(cancelAddOption(confirm));
+                        }
+                      }}
+                    />
+                    <button type="button" aria-label="取消" onClick={() => onChange(cancelAddOption(confirm))}><X size={16} /></button>
+                    <button type="button" aria-label="确认" disabled={!confirm.draft.trim()} onClick={() => onChange(commitAddOption(confirm, question.id, confirm.draft))}><Check size={16} /></button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+          <div className="ai-confirm-foot">
+            <button
+              type="button"
+              className={`ai-confirm-submit${readonly ? ' is-done' : ''}`}
+              disabled={readonly || !canSubmitConfirm(confirm)}
+              onClick={() => onChange(submitConfirm(confirm))}
+            >
+              {readonly ? '已提交' : '提交'}
+            </button>
+          </div>
+        </section>
+      )}
+      {hint ? <p className="ai-confirm-followup">{hint}</p> : null}
+    </div>
+  );
+}
+
 function useDismiss(open, onClose, root) {
   useEffect(() => {
     if (!open) return undefined;
@@ -376,6 +702,16 @@ function useDismiss(open, onClose, root) {
       document.removeEventListener('keydown', onKey, true);
     };
   }, [open, onClose, root]);
+}
+
+function PresetMenu({ label, children, onClose }) {
+  const root = useRef(null);
+  useDismiss(true, onClose, root);
+  return (
+    <div ref={root} className="ai-preset-menu" role="menu" aria-label={label}>
+      {children}
+    </div>
+  );
 }
 
 function ModeMenu({ mode, changeMode, onClose }) {
@@ -430,7 +766,7 @@ function ModelMenu({ modelId, setModelId, onClose }) {
 function AIComposer({
   state, userId, message, onMessageChange, submit, skills, setSkills, knowledge, setKnowledge,
   webSearch, setWebSearch, deepThink, setDeepThink, recording, recordSeconds, startRecording, cancelRecording,
-  stopRecording, sendRecording, attachments, addFiles, removeAttachment, picker, setPicker, spaces, chooseSkill,
+  stopRecording, sendRecording, attachments, addFiles, addPreset, removeAttachment, picker, setPicker, spaces, chooseSkill,
   chooseKnowledge, mode, changeMode, modelId, setModelId, optimizing, runOptimize,
 }) {
   const fileInput = useRef(null);
@@ -443,8 +779,7 @@ function AIComposer({
   const visibleSkills = mode === AGENT_MODE ? skills : [];
   const visibleAttachments = mode === AGENT_MODE ? attachments : [];
   const openUpload = (kind) => {
-    setPicker('');
-    (kind === 'image' ? imageInput : fileInput).current?.click();
+    setPicker(kind === 'image' ? 'preset-image' : 'preset-file');
   };
 
   if (recording !== 'idle') {
@@ -514,7 +849,7 @@ function AIComposer({
             else submit();
           }
         }}
-        placeholder={mode === AGENT_MODE ? '输入问题；“/”调用技能，“@”指定知识' : '输入问题；“@”指定知识库'}
+        placeholder={mode === AGENT_MODE ? AGENT_MODE_PLACEHOLDER : QA_MODE_PLACEHOLDER}
       />
       <div className="ai-composer-bottom">
         <div className="ai-composer-controls">
@@ -534,66 +869,98 @@ function AIComposer({
             <ModeMenu mode={mode} changeMode={changeMode} onClose={() => setPicker('')} />
           )}
           <div className="ai-composer-tools" role="toolbar" aria-label="输入工具">
-            <button
-              type="button"
-              className={knowledge.length ? 'selected' : ''}
-              aria-label={ASK_TOOL_LABELS.knowledge}
-              title={ASK_TOOL_LABELS.knowledge}
-              onClick={() => setPicker(showMention ? '' : 'knowledge')}
-            >
-              <span className="ai-tool-at" aria-hidden="true">@</span>
-            </button>
-            {mode === QA_MODE && (
+            <HoverTip label={ASK_TOOL_LABELS.knowledge} placement="above">
               <button
                 type="button"
-                className={webSearch ? 'is-on' : ''}
-                aria-pressed={webSearch}
-                aria-label={ASK_TOOL_LABELS.webSearch}
-                title={ASK_TOOL_LABELS.webSearch}
-                onClick={() => setWebSearch((value) => !value)}
+                className={knowledge.length ? 'selected' : ''}
+                aria-label={ASK_TOOL_LABELS.knowledge}
+                title={ASK_TOOL_LABELS.knowledge}
+                onClick={() => setPicker(showMention ? '' : 'knowledge')}
               >
-                <Globe size={16} weight={webSearch ? 'fill' : 'regular'} />
+                <span className="ai-tool-at" aria-hidden="true">@</span>
               </button>
+            </HoverTip>
+            {mode === QA_MODE && (
+              <HoverTip label={ASK_TOOL_LABELS.webSearch} placement="above">
+                <button
+                  type="button"
+                  className={webSearch ? 'is-on' : ''}
+                  aria-pressed={webSearch}
+                  aria-label={ASK_TOOL_LABELS.webSearch}
+                  title={ASK_TOOL_LABELS.webSearch}
+                  onClick={() => setWebSearch((value) => !value)}
+                >
+                  <Globe size={16} weight={webSearch ? 'fill' : 'regular'} />
+                </button>
+              </HoverTip>
             )}
             {mode === AGENT_MODE && (
               <>
-                <button
-                  type="button"
-                  className={visibleSkills.length || showSkills ? 'selected' : ''}
-                  aria-label={ASK_TOOL_LABELS.skill}
-                  title={ASK_TOOL_LABELS.skill}
-                  onClick={() => setPicker(showSkills ? '' : 'capability')}
-                >
-                  <Sparkle size={16} weight="fill" />
-                </button>
-                <button
-                  type="button"
-                  aria-label={ASK_TOOL_LABELS.attachment}
-                  title={ASK_TOOL_LABELS.attachment}
-                  onClick={() => openUpload('file')}
-                >
-                  <Paperclip size={16} />
-                </button>
-                <button
-                  type="button"
-                  aria-label={ASK_TOOL_LABELS.image}
-                  title={ASK_TOOL_LABELS.image}
-                  onClick={() => openUpload('image')}
-                >
-                  <ImageIcon size={16} />
-                </button>
+                <HoverTip label={ASK_TOOL_LABELS.skill} placement="above">
+                  <button
+                    type="button"
+                    className={visibleSkills.length || showSkills ? 'selected' : ''}
+                    aria-label={ASK_TOOL_LABELS.skill}
+                    title={ASK_TOOL_LABELS.skill}
+                    onClick={() => setPicker(showSkills ? '' : 'capability')}
+                  >
+                    <Sparkle size={16} weight="fill" />
+                  </button>
+                </HoverTip>
+                <span className="ai-hover-anchor">
+                  <HoverTip label={ASK_TOOL_LABELS.attachment} placement="above">
+                    <button
+                      type="button"
+                      aria-label={ASK_TOOL_LABELS.attachment}
+                      title={ASK_TOOL_LABELS.attachment}
+                      onClick={() => openUpload('file')}
+                    >
+                      <Paperclip size={16} />
+                    </button>
+                  </HoverTip>
+                  {picker === 'preset-file' && (
+                    <PresetMenu label="选择附件" onClose={() => setPicker('')}>
+                      <button type="button" role="menuitem" onClick={() => addPreset(PRESET_FILE)}>
+                        {PRESET_FILE.name}<small>{PRESET_FILE.sizeLabel}</small>
+                      </button>
+                      <button type="button" role="menuitem" onClick={() => { setPicker(''); fileInput.current?.click(); }}>选择本地文件</button>
+                    </PresetMenu>
+                  )}
+                </span>
+                <span className="ai-hover-anchor">
+                  <HoverTip label={ASK_TOOL_LABELS.image} placement="above">
+                    <button
+                      type="button"
+                      aria-label={ASK_TOOL_LABELS.image}
+                      title={ASK_TOOL_LABELS.image}
+                      onClick={() => openUpload('image')}
+                    >
+                      <ImageIcon size={16} />
+                    </button>
+                  </HoverTip>
+                  {picker === 'preset-image' && (
+                    <PresetMenu label="选择图片" onClose={() => setPicker('')}>
+                      <button type="button" role="menuitem" onClick={() => addPreset(PRESET_IMAGE)}>
+                        {PRESET_IMAGE.name}
+                      </button>
+                      <button type="button" role="menuitem" onClick={() => { setPicker(''); imageInput.current?.click(); }}>选择本地图片</button>
+                    </PresetMenu>
+                  )}
+                </span>
               </>
             )}
-            <button
-              type="button"
-              className={deepThink ? 'is-on' : ''}
-              aria-pressed={deepThink}
-              aria-label={ASK_TOOL_LABELS.deepThink}
-              title={ASK_TOOL_LABELS.deepThink}
-              onClick={() => setDeepThink((value) => !value)}
-            >
-              <Brain size={16} weight={deepThink ? 'fill' : 'regular'} />
-            </button>
+            <HoverTip label={ASK_TOOL_LABELS.deepThink} placement="above">
+              <button
+                type="button"
+                className={deepThink ? 'is-on' : ''}
+                aria-pressed={deepThink}
+                aria-label={ASK_TOOL_LABELS.deepThink}
+                title={ASK_TOOL_LABELS.deepThink}
+                onClick={() => setDeepThink((value) => !value)}
+              >
+                <Brain size={16} weight={deepThink ? 'fill' : 'regular'} />
+              </button>
+            </HoverTip>
           </div>
         </div>
         <div className="send-tools">

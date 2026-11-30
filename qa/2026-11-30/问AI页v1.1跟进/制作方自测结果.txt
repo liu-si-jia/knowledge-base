@@ -1,0 +1,112 @@
+按规范 v1.1 一次落地问AI页跟进 · 制作方自测
+日期：2026-11-30（Asia/Shanghai）
+性质：制作方自测，不是独立验收，不代表验收通过。请勿合并、不要发 Pages、不要操作云效。
+基线：GitHub main aa8b6bedb780f087352cee43de3bab2c774e8735（tree 1facfbf599e781af778d2b53a67c33eb81bfd8b3；PR #10 已于 2026-11-30T03:41:56Z / 11:41 Asia/Shanghai fast-forward 合并）
+分支：local/ask-ai-v1.1-followups
+工作区：/workspace/kb-ask-ai-v1.1-20261130-8fe4edee
+预览：http://127.0.0.1:5180/knowledge-base-prototype/（未占用已占用的 :5173–:5179）
+规范：v1.0（布局对齐，不得回归）+ v1.1 完整增量（2026-11-30，607 行，含 4.6 / 5.6 / 6.7 与第 10 节第 12、13 条）。未把规范文件提交进仓库。
+范围：同一轮改完问 AI 页跟进。未引入「定时任务」「技能广场」、思考步骤条、分享或点赞点踩；未把确认卡片做成完整表单系统；未混入 11-27 八项风格建议；未改全局 `.knowledge-page` / `.knowledge-shell .knowledge-page` / `.ai-workbench-header button` 等规则，只用问 AI 页更高优先级选择器覆盖。默认演示身份仍是「周宁」。禁止使用 Cursor Cloud Agent，改动在盒子本地完成。未合并、未发布 GitHub Pages、未操作云效。
+
+命令与计数
+1. node --test src/kb/askAiFollowups.test.mjs src/kb/askAiV11.test.mjs
+   结果：通过 14，失败 0。锁定 Agent 占位文案、开合按钮 aria-label 与显隐、回复操作去掉文字链、确认卡片闭环、重新回答替换该条、5.5 模拟会话结构，以及现场发送先「正在生成…」再出正文/确认卡片。
+2. node --test src/kb/*.test.mjs
+   结果：通过 210，失败 0，取消 0，跳过 0。
+   基线为 196 项，本次新增 14 项（askAiFollowups.test.mjs 7 项纯逻辑闭环，askAiV11.test.mjs 7 项界面/交互闭环），既有 196 项全部通过，含 askAiLayout / askAiUpdates / askComposer / askHistory 等回归。
+   汇总行：tests 210 / suites 8 / pass 210 / fail 0 / skipped 0。
+
+量取方法
+视口 1280×800，设备像素比 1，左侧主导航展开 228px。本机 Vite 预览 + 系统 Chrome（playwright-core + /usr/bin/google-chrome）量取计算样式与 getBoundingClientRect，并走完确认卡片与重新回答/现场发送闭环。截图不入库，保存在 /workspace/kb-ask-ai-v1.1-20261130-evidence/。
+
+v1.0 第 11 节 8 条回归（全部通过）
+
+1. 历史栏展开时抽屉左缘贴主导航、上下拉满 —— 通过
+   - 主导航右缘 x=228；历史栏 x=228，y=0，w=280，h=800，下缘 y=800；与主导航右缘差值 = 0
+
+2. 欢迎区、技能卡行、「换一换」右缘、输入框、底部提示同宽同轴 —— 通过
+   - 历史栏收起：四者宽度均为 800px，水平中心均 = 754；技能卡行右缘 = 「换一换」右缘 = 1154
+   - 历史栏展开：四者宽度均为 724px，水平中心均 = 894
+
+3. 输入框底边距 36px，提示底边距 10px，提示与输入框同宽 —— 通过
+   - 输入框距工作区底边 36px，提示距工作区底边 10px；展开时二者宽均为 724px
+
+4. 占位文案左缘与模式名文字左缘差值 = 0（输入框内 18px） —— 通过
+   - 问答与 Agent 模式差值均为 0，相对输入框内缘均为 18px
+
+5. 历史栏 16px 栅格 —— 通过
+   - 「问 AI」、新会话盒子、历史对话、搜索盒子、分组名、列表文字左缘均为 16px；栏宽保持 280px
+
+6. 模型菜单右缘对齐触发器，三列对齐 —— 通过
+   - 菜单宽 280px，菜单右缘 = 触发器右缘（差值 0）；名称 | 52px 标签列 | 16px 对勾；「限时折扣」不在名称 span 内
+
+7. 进入已有会话后，对话区与输入框同宽，底部留白规则与欢迎页相同 —— 通过
+   - 打开「报销需要哪些材料」后：对话区 / 输入框宽度均为 724px；对话区 padding-bottom = 180px
+
+8. 主页、知识广场内容区内边距未被问 AI 的 padding:0 影响 —— 通过
+   - 主页与知识广场 #/plaza 的 .knowledge-page padding 仍为 14px 44px 70px
+
+v1.1 第 10 节（含第 12、13 条）量取（全部通过）
+
+1. 历史栏展开：栏顶栏右侧双左箭头 18×18，按钮 32×32；悬停深色提示「收起历史记录」（背景 #2a2e34，12px 白字，8px 圆角，出现在按钮下方，间距 6px）。主区顶栏看不到历史、新建、展开/收起图标。 —— 通过
+
+2. 历史栏收起：主区左侧从左到右为双右箭头、时钟、加号，按钮均为 32×32，间距 4px；第一颗悬停文案为「展开历史记录」。点击第一颗可重新打开历史栏。 —— 通过
+
+3. 进入已有会话、历史栏展开：标题+日期作为一组位于主区顶栏正中（组中心与顶栏中心均为 x=894，偏差 0），日期在标题正下方且水平中心重合。标题 15px/650/#26282d，日期 12px/400/#9096a0，间距 4px。 —— 通过
+
+4. 同一会话下收起历史栏：标题组仍以主区顶栏中心对齐（均为 x=754，偏差 0），不退回到图标右侧；未与左侧三图标重叠。 —— 通过
+
+5. 问答与 Agent 模式：模式文字左缘相对输入框内缘仍为 18px，差值 0。模式 padding 0 8px，文字与箭头 gap 4px，模式与第一枚图标间距 8px，图标之间 4px，按钮 32×32。Agent 占位为「输入问题；“/”调用技能，“@”指定知识库」。 —— 通过
+
+6. 悬停 @、技能等工具图标时，按钮上方出现第 7 节深色提示，文案与第 3.3 节一致（「选择知识库」「技能」等）。 —— 通过
+
+7. 进入已有会话后，未悬停看不到「复制」「继续追问」「有帮助」文字链，也没有顶部分割线；操作组 visibility:hidden、opacity:0。悬停某条 AI 回复时，仅该条左下出现「复制」「重新回答」两个 28×28 图标，间距 4px，距卡片左内边 18px（含 1px 边框时视觉差 1px）、底内边 8px；卡片 padding 为 16px 18px 44px。用户气泡上没有这组图标。有确认卡片时，图标出现在确认卡片下方预留槽，不与提交按钮重叠。 —— 通过
+
+8. 第 5.5 节列出的会话都能打开，且用户消息一眼可分：普通问题纯文案；技能紫色芯片「竞品分析」；知识库蓝色芯片「周宁的个人知识库」；图片缩略图；附件「Q3竞品调研.pdf / 1.2 MB」。「结合库和截图看看」同一气泡里有缩略图和蓝色「产品手册库」芯片；「按库里的材料做分析」同一气泡里同时有紫、蓝两种芯片。输入框交互与图标组合未改。 —— 通过
+
+9. 打开「帮我做竞品分析」：有折叠头「和用户确认需求」和确认卡片「确认竞品分析目标」；两题未选时「提交」禁用；选项为单选胶囊；「+ 添加选项」可进入「请输入」行内态，取消不新增，确认「华东市场」后出现「F. 华东市场」并选中；两题都选后可提交；提交后按钮变为「已提交」，出现续写「已收到你的确认：分析对象是某个地区/市场的竞争格局，用途是华东市场。下面先给出一个可继续细化的分析框架。」；仍可折叠，收起时右侧为「已提交」。打开「报销需要哪些材料」时没有确认卡片。页面上不出现思考步骤条。 —— 通过
+
+10. 历史列表、搜索、重命名、删除、栏内「新会话」、模式切换与图标组合、品牌行与来源说明均未改变；页面上不出现「定时任务」「技能广场」。 —— 通过
+
+11. 主页、知识广场内边距仍为 14px 44px 70px，v1.0 内容柱与底距规则未被破坏。 —— 通过
+
+12. 点「重新回答」：原卡片出现转圈和「正在重新生成…」，不见操作图标；约 1s 后在原位换成带「（重新生成）」的新回复，用户消息仍在，卡片数仍为 1；未悬停时没有图标。复制成功后提示变为「已复制」。按 5.6 现场发送普通问题，先出现「正在生成…」再出纯文字回复。 —— 通过
+
+13. 按第 11 节总表走通：历史栏可在展开与收起之间来回操作；现场发送图片预置「发票示例.png」后，右侧立刻出现带缩略图的用户气泡，下方 AI 卡片进入「正在生成…」；确认卡片能走完「未选禁用 → 选择 / 添加（确认或取消）→ 提交锁定 → 回写选择并出现续写」；纯文字回复仍无确认卡片。重新回答带确认卡片的会话后，回到未提交卡片，选择和续写都清空。 —— 通过
+
+证据截图（/workspace/kb-ask-ai-v1.1-20261130-evidence/，不入库）
+01-history-open-collapse-tooltip.png
+02-history-closed-expand-tooltip.png
+03-model-menu-three-columns.png
+04-composer-qa-knowledge-tooltip.png
+05-composer-agent-left-cluster.png
+06-composer-agent-skill-tooltip.png
+07-session-reimburse-heading-open.png
+08-session-reimburse-no-confirm-default.png
+09-session-reimburse-hover-actions.png
+10-copy-success-copied.png
+11-regenerate-pending.png
+12-regenerate-result.png
+13-session-heading-closed.png
+14-user-knowledge-chip.png
+15-user-skill-chip-and-confirm.png
+16-user-image-thumb.png
+17-user-file-bar.png
+18-user-combo-knowledge-image.png
+19-user-combo-skill-knowledge.png
+20-confirm-unselected-disabled.png
+21-confirm-one-selected-still-disabled.png
+22-confirm-add-option-input.png
+23-confirm-custom-option-selected.png
+24-confirm-submitted-followup.png
+25-confirm-hover-actions-below.png
+26-live-send-generating.png
+27-live-send-text-result.png
+28-live-send-image-generating.png
+29-home-padding-unaffected.png
+30-plaza-padding-unaffected.png
+
+未改 / 未做
+- 未改全局页面规则，未改主导航、主页、知识广场视觉内边距
+- 未改已确认的输入框交互和图标组合（仅统一左簇间距，并提供预置图片/附件点选以便走通 5.6）
+- 未把自己合并到 main，未发布 GitHub Pages，未操作云效，未 force push，未使用 --no-verify，未使用 Cloud Agent

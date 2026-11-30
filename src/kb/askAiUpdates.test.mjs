@@ -172,7 +172,7 @@ test.describe('问AI八项展示与交互', { timeout: 180000 }, () => {
     assert.match(document.querySelector('.ai-thread')?.textContent || '', /个人知识库里有哪些文件/);
     assert.ok(document.querySelector('.ai-thread-heading'));
     assert.ok(document.querySelector('[aria-label="会话抽屉"]'));
-    await click(api, document.querySelector('[aria-label="收起侧边栏"]'));
+    await click(api, document.querySelector('[aria-label="收起历史记录"]'));
     assert.equal(document.querySelector('[aria-label="会话抽屉"]'), null);
     await click(api, document.querySelector('[aria-label="展开历史记录"]'));
     const again = document.querySelector('[aria-label="历史对话"]');
@@ -184,7 +184,7 @@ test.describe('问AI八项展示与交互', { timeout: 180000 }, () => {
     assert.equal(dialog.querySelector('p')?.textContent, '这条对话将从历史中移除。');
     await click(api, [...dialog.querySelectorAll('button')].find((button) => button.textContent.trim() === '删除'));
     assert.equal(document.querySelector('[aria-label="历史对话"]')?.textContent.includes('本周待办事项有哪些'), false);
-    await click(api, document.querySelector('[aria-label="新建会话"]'));
+    await click(api, document.querySelector('.ai-session-new') || document.querySelector('[aria-label="新建会话"]'));
     assert.equal(document.querySelector('.ai-thread'), null);
     assert.match(askText(document), /今天想从哪里开始？/);
   });

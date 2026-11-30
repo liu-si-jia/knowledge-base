@@ -1,7 +1,19 @@
+import {
+  CONFIRM_HINT,
+  CONFIRM_INTRO,
+  HANDBOOK_LIBRARY,
+  PERSONAL_LIBRARY,
+  PRESET_FILE,
+  PRESET_IMAGE,
+  PRESET_SHOT,
+  createConfirmState,
+} from './askAiFollowups.js';
+
 const DAY = 24 * 60 * 60 * 1000;
 export const HISTORY_RECENT_MS = 7 * DAY;
 
-function conversation(id, title, updatedAt, answer) {
+function conversation(id, title, updatedAt, answer, extra = {}) {
+  const question = extra.question || title;
   return {
     id,
     title,
@@ -9,14 +21,19 @@ function conversation(id, title, updatedAt, answer) {
     messages: [
       {
         id: `${id}-m1`,
-        question: title,
+        question,
         answer: {
           text: answer || `模拟回答：已围绕「${title}」整理当前可见知识中的要点，可继续追问。`,
-          citations: [],
+          citations: extra.citations || [],
         },
-        skills: [],
-        knowledge: [],
+        skills: extra.skills || [],
+        knowledge: extra.knowledge || [],
+        attachments: extra.attachments || [],
         webSearch: false,
+        status: 'ready',
+        confirm: extra.confirm || null,
+        confirmHint: extra.confirmHint || '',
+        task: extra.task || null,
       },
     ],
   };
@@ -25,7 +42,32 @@ function conversation(id, title, updatedAt, answer) {
 export function createSeedHistory(now = Date.now()) {
   return [
     conversation('ask-hist-reimburse', '报销需要哪些材料', now - 1 * DAY, '模拟回答：差旅报销需要发票、行程单和部门负责人确认。市内交通只保留电子发票。'),
-    conversation('ask-hist-personal', '个人知识库里有哪些文件', now - 2 * DAY, '模拟回答：个人知识库里可见的资料会按当前身份列出，可继续指定要查看的文件。'),
+    conversation('ask-hist-personal', '个人知识库里有哪些文件', now - 2 * DAY, '模拟回答：个人知识库里可见的资料会按当前身份列出，可继续指定要查看的文件。', {
+      knowledge: [PERSONAL_LIBRARY],
+    }),
+    conversation('ask-hist-compete-confirm', '帮我做竞品分析', now - 2.4 * DAY, CONFIRM_INTRO, {
+      question: '帮我用竞品分析的方式分析一下',
+      skills: ['竞品分析'],
+      confirm: createConfirmState(),
+      confirmHint: CONFIRM_HINT,
+    }),
+    conversation('ask-hist-invoice', '看看这张发票', now - 3 * DAY, '模拟回答：从图上看，这张发票金额和项目完整，可以作为报销材料，请再核对抬头和税率。', {
+      attachments: [{ ...PRESET_IMAGE }],
+      question: '看看这张图里的发票能不能报',
+    }),
+    conversation('ask-hist-material', '先看这份材料', now - 3.5 * DAY, '模拟回答：已先阅读这份材料。里面的竞品对比可作为后续分析的起点。', {
+      attachments: [{ ...PRESET_FILE }],
+    }),
+    conversation('ask-hist-combo-shot', '结合库和截图看看', now - 4 * DAY, '模拟回答：结合产品手册库和这张截图，授权说明与当前库类型是分开的，授权范围不会改变知识库类型。', {
+      knowledge: [HANDBOOK_LIBRARY],
+      attachments: [{ ...PRESET_SHOT }],
+      question: '结合知识库和这张图，帮我看看授权说明',
+    }),
+    conversation('ask-hist-combo-skill', '按库里的材料做分析', now - 4.5 * DAY, '模拟回答：已按产品手册库里的材料，从能力、定价和近期动态给出一份可继续细化的分析提纲。', {
+      skills: ['竞品分析'],
+      knowledge: [HANDBOOK_LIBRARY],
+      question: '按这个库里的材料做分析',
+    }),
     conversation('ask-hist-grant', '知识库怎么授权给同事', now - 5 * DAY, '模拟回答：共享知识库可授权公司、部门和人员；授权范围不会改变知识库类型。'),
     conversation('ask-hist-compete', '竞品分析需要关注哪些维度', now - 20 * DAY, '模拟回答：可从产品能力、定价、客户口碑和近期动态几个维度对比，再归纳差异和建议。'),
     conversation('ask-hist-retro', '交付复盘的结论怎么整理', now - 40 * DAY, '模拟回答：建议先写结论和影响，再补原因、待办和负责人，方便后续跟进。'),
@@ -50,7 +92,10 @@ export function historyMatches(item, query) {
   const needle = query.trim().toLowerCase();
   if (!needle) return true;
   if ((item.title || '').toLowerCase().includes(needle)) return true;
-  return (item.messages || []).some((message) => (message.question || '').toLowerCase().includes(needle));
+  return (item.messages || []).some((message) => {
+    if ((message.question || '').toLowerCase().includes(needle)) return true;
+    return (message.attachments || []).some((file) => (file.name || '').toLowerCase().includes(needle));
+  });
 }
 
 export function filterHistory(items, query) {
