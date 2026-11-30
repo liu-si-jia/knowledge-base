@@ -175,17 +175,23 @@
 .ai-optimize:hover{background:#eef0ff}
 .ai-optimize-spinner{width:14px;height:14px;border:2px solid #d7daf5;border-top-color:#6a73e0;border-radius:50%;animation:ai-spin .7s linear infinite}
 @keyframes ai-spin{to{transform:rotate(360deg)}}
-.ai-recording-bar{height:64px;min-height:64px;padding:0 10px 0 8px;border:0;border-radius:18px;background:#2c3036;color:#fff;display:flex;align-items:center;gap:10px;box-shadow:0 10px 30px rgba(31,44,65,.2)}
-.ai-waveform{flex:1;min-width:0;height:32px;display:flex;align-items:center;justify-content:center;gap:3px}
-.ai-waveform i{width:3px;height:8px;border-radius:2px;background:#8fb4ff;animation:ai-wave .9s ease-in-out infinite alternate;transform-origin:center}
-.ai-waveform.is-paused i{animation:none;opacity:.55}
-@keyframes ai-wave{from{height:6px}to{height:22px}}
-.ai-record-time{flex:0 0 auto;min-width:40px;color:#fff;font-size:13px;font-variant-numeric:tabular-nums}
-.ai-record-cancel,.ai-record-stop,.ai-record-send{width:32px;height:32px;padding:0;border:0;display:grid;place-items:center}
-.ai-record-cancel{border-radius:8px;background:transparent;color:#d5d8de}
-.ai-record-stop{border-radius:8px;background:#fff;color:#2c3036}
-.ai-record-stop:disabled{opacity:.45}
-.ai-record-send{border-radius:50%;background:#4d7ef0;color:#fff}
+.ai-recording-bar{height:64px;min-height:64px;padding:0 12px 0 16px;border:0;border-radius:18px;background:#2a2f36;color:#fff;display:flex;align-items:center;gap:10px;box-shadow:0 10px 30px rgba(28,42,64,.11)}
+.ai-waveform{flex:1;min-width:0;height:32px;overflow:hidden;display:flex;align-items:center;justify-content:flex-start;gap:3px}
+.ai-waveform i{flex:0 0 4px;width:4px;height:22px;border-radius:2px;background:#8fb4ff;transform:scaleY(var(--ai-wave-scale,1));transform-origin:center;animation:ai-wave var(--ai-wave-duration,.9s) ease-in-out infinite alternate;animation-delay:var(--ai-wave-delay,0s)}
+.ai-waveform.is-paused i{animation-play-state:paused;opacity:.8}
+@keyframes ai-wave{from{transform:scaleY(calc(8 / 22))}to{transform:scaleY(1)}}
+.ai-record-time{flex:0 0 auto;min-width:40px;color:#e8eaed;font-size:13px;font-weight:500;line-height:16px;font-variant-numeric:tabular-nums}
+.ai-record-cancel,.ai-record-stop{width:32px;height:32px;padding:0;border:0;flex:0 0 auto;display:grid;place-items:center}
+.ai-record-send{width:36px;height:36px;padding:0;border:0;flex:0 0 auto;display:grid;place-items:center}
+.ai-record-cancel{border-radius:8px;background:transparent;color:#c8cdd4}
+.ai-record-cancel:hover,.ai-record-cancel:focus-visible{background:rgba(255,255,255,.08);color:#fff}
+.ai-record-stop{border-radius:50%;background:rgba(255,255,255,.14);color:#f3f5f7}
+.ai-record-stop:hover{background:rgba(255,255,255,.22)}
+.ai-record-stop:disabled,.ai-record-stop:disabled:hover{opacity:.35;background:rgba(255,255,255,.14);cursor:default;pointer-events:none}
+.ai-record-send{border-radius:50%;background:#3478ed;color:#fff}
+.ai-record-send:hover{background:#2668d4;color:#fff}
+.ai-record-cancel:focus,.ai-record-stop:focus,.ai-record-send:focus{outline:none}
+.ai-record-cancel:focus-visible,.ai-record-stop:focus-visible,.ai-record-send:focus-visible{outline:2px solid #8fb4ff;outline-offset:2px}
 @media(max-width:900px){
   .ai-session-drawer{flex-basis:232px;width:232px}
   .ai-workbench-main .ai-prompt-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -204,7 +210,8 @@
   .ai-more-columns>section+section{border-left:0;border-top:1px solid #eef0f3}
 }
 @media(prefers-reduced-motion:reduce){
-  .ai-waveform i,.ai-optimize-spinner,.ai-prompt-card{animation:none;transition:none}
+  .ai-waveform i{animation:none;transition:none;transform:scaleY(var(--ai-wave-scale,1))}
+  .ai-optimize-spinner,.ai-prompt-card{animation:none;transition:none}
 }
 
 /* Beat legacy composer button/layout rules in styles.css without editing unrelated pages. */
@@ -449,9 +456,11 @@
   align-items:center;
   height:64px !important;
   min-height:64px !important;
-  padding:0 10px 0 8px !important;
-  background:#2c3036 !important;
-  border-color:#2c3036 !important;
+  padding:0 12px 0 16px !important;
+  background:#2a2f36 !important;
+  border:0 !important;
+  border-color:#2a2f36 !important;
+  box-shadow:0 10px 30px rgba(28,42,64,.11);
   overflow:hidden !important;
 }
 .knowledge-ai-workspace .ai-recording-bar>div{
@@ -459,25 +468,51 @@
   padding:0;
   display:flex;
   align-items:center;
+  justify-content:flex-start;
+  gap:3px;
+  overflow:hidden;
+  min-width:0;
+  flex:1;
 }
-.knowledge-ai-workspace .ai-record-cancel{
-  width:32px !important;
-  height:32px !important;
-  background:transparent !important;
-  color:#d5d8de !important;
-}
+.knowledge-ai-workspace .ai-record-cancel,
 .knowledge-ai-workspace .ai-record-stop{
   width:32px !important;
   height:32px !important;
+}
+.knowledge-ai-workspace .ai-record-cancel{
   border-radius:8px !important;
-  background:#fff !important;
-  color:#2c3036 !important;
+  background:transparent !important;
+  color:#c8cdd4 !important;
+}
+.knowledge-ai-workspace .ai-record-cancel:hover,
+.knowledge-ai-workspace .ai-record-cancel:focus-visible{
+  background:rgba(255,255,255,.08) !important;
+  color:#fff !important;
+}
+.knowledge-ai-workspace .ai-record-stop{
+  border-radius:50% !important;
+  background:rgba(255,255,255,.14) !important;
+  color:#f3f5f7 !important;
+}
+.knowledge-ai-workspace .ai-record-stop:hover{
+  background:rgba(255,255,255,.22) !important;
+}
+.knowledge-ai-workspace .ai-record-stop:disabled,
+.knowledge-ai-workspace .ai-record-stop:disabled:hover{
+  opacity:.35;
+  background:rgba(255,255,255,.14) !important;
+  cursor:default;
+  pointer-events:none;
 }
 .knowledge-ai-workspace .ai-record-send{
-  width:32px !important;
-  height:32px !important;
+  width:36px !important;
+  height:36px !important;
   border-radius:50% !important;
-  background:#4d7ef0 !important;
+  background:#3478ed !important;
+  color:#fff !important;
+}
+.knowledge-ai-workspace .ai-record-send:hover{
+  background:#2668d4 !important;
   color:#fff !important;
 }
 .knowledge-ai-workspace .ai-session-drawer{
@@ -512,7 +547,7 @@
 .knowledge-ai-workspace .composer-skill-chip{padding-right:6px;overflow:visible}
 .knowledge-ai-workspace .composer-skill-chip button{flex:0 0 16px;opacity:1;color:#4d525a !important}
 .knowledge-ai-workspace .composer-skill-chip button:hover{background:#e8eaee !important;color:#1f2329 !important}
-.knowledge-ai-workspace .ai-record-stop svg{width:12px;height:12px;color:#2c3036}
+.knowledge-ai-workspace .ai-record-stop svg{width:12px;height:12px;color:#f3f5f7}
 
 @media(max-width:760px){
   .knowledge-ai-workspace .ai-mode-trigger{font-size:13px !important}

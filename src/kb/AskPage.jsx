@@ -11,7 +11,7 @@ import {
   OPTIMIZE_PROMPT_DELAY_MS, OPTIMIZE_PROMPT_HINT, QA_MODE, QA_MODE_HINT, RECORDING_TRANSCRIPT,
   attachmentsAfterModeChange, availableKnowledgeSelection, formatConversationTime, formatRecordTime,
   isImageAttachment, knowledgeLabel, knowledgePoolFromSelection, modelById, nextPromptBatch, optimizePrompt,
-  selectionKey, toggleKnowledgeSelection,
+  selectionKey, toggleKnowledgeSelection, waveformBarCount, waveformBarStyle,
 } from './askComposer.js';
 import {
   AGENT_MODE_PLACEHOLDER, ASK_COPIED_MS, CONFIRM_HEAD, CONFIRM_QUESTIONS, CONFIRM_TITLE,
@@ -830,16 +830,35 @@ function AIComposer({
   const openUpload = (kind) => {
     setPicker(kind === 'image' ? 'preset-image' : 'preset-file');
   };
+  const waveformRef = useRef(null);
+  const [waveCount, setWaveCount] = useState(0);
+  useLayoutEffect(() => {
+    if (recording === 'idle') return undefined;
+    const track = waveformRef.current;
+    if (!track) return undefined;
+    const applyWidth = (width) => {
+      const next = waveformBarCount(width);
+      setWaveCount((current) => (current === next ? current : next));
+    };
+    applyWidth(track.clientWidth);
+    if (typeof ResizeObserver !== 'function') return undefined;
+    const observer = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect?.width ?? track.clientWidth;
+      applyWidth(width);
+    });
+    observer.observe(track);
+    return () => observer.disconnect();
+  }, [recording]);
 
   if (recording !== 'idle') {
     return (
       <div className={`knowledge-ai-composer ai-composer ai-recording-bar${recording === 'stopped' ? ' is-stopped' : ''}`}>
-        <div className={`ai-waveform${recording === 'stopped' ? ' is-paused' : ''}`} aria-hidden="true">
-          {Array.from({ length: 24 }, (_, index) => <i key={index} style={{ animationDelay: `${index * 0.08}s` }} />)}
+        <div ref={waveformRef} className={`ai-waveform${recording === 'stopped' ? ' is-paused' : ''}`} aria-hidden="true">
+          {Array.from({ length: waveCount }, (_, index) => <i key={index} style={waveformBarStyle(index)} />)}
         </div>
         <span className="ai-record-time" aria-label="录音时长">{formatRecordTime(recordSeconds)}</span>
         <button type="button" className="ai-record-cancel" aria-label="取消录音" onClick={cancelRecording}><X size={16} /></button>
-        <button type="button" className="ai-record-stop" aria-label="停止录音" disabled={recording === 'stopped'} onClick={stopRecording}><Square size={14} weight="fill" /></button>
+        <button type="button" className="ai-record-stop" aria-label="停止录音" disabled={recording === 'stopped'} onClick={stopRecording}><Square size={12} weight="fill" /></button>
         <button type="button" className="ai-record-send" aria-label="发送录音" onClick={sendRecording}><ArrowUp size={18} weight="bold" /></button>
       </div>
     );

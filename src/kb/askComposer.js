@@ -176,6 +176,28 @@ export function formatRecordTime(seconds) {
   return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, '0')}`;
 }
 
+export const WAVEFORM_BAR_WIDTH_PX = 4;
+export const WAVEFORM_BAR_GAP_PX = 3;
+export const WAVEFORM_MIN_HEIGHT_PX = 8;
+export const WAVEFORM_MAX_HEIGHT_PX = 22;
+export const WAVEFORM_DURATIONS_S = [0.7, 0.9, 1.1];
+export const WAVEFORM_DELAYS_S = [0, 0.15, 0.28, 0.07, 0.22, 0.35];
+export const WAVEFORM_REDUCED_SCALES = [8 / 22, 0.55, 0.72, 1, 0.45, 0.86, 0.63, 0.94];
+
+export function waveformBarCount(trackWidth) {
+  const width = Math.max(0, Number(trackWidth) || 0);
+  return Math.max(0, Math.floor((width + WAVEFORM_BAR_GAP_PX) / (WAVEFORM_BAR_WIDTH_PX + WAVEFORM_BAR_GAP_PX)));
+}
+
+export function waveformBarStyle(index) {
+  const safeIndex = Math.max(0, Math.floor(Number(index) || 0));
+  return {
+    '--ai-wave-duration': `${WAVEFORM_DURATIONS_S[safeIndex % WAVEFORM_DURATIONS_S.length]}s`,
+    '--ai-wave-delay': `${WAVEFORM_DELAYS_S[safeIndex % WAVEFORM_DELAYS_S.length]}s`,
+    '--ai-wave-scale': String(WAVEFORM_REDUCED_SCALES[safeIndex % WAVEFORM_REDUCED_SCALES.length]),
+  };
+}
+
 export function attachmentsAfterModeChange(mode, attachments) {
   return mode === QA_MODE ? [] : attachments;
 }

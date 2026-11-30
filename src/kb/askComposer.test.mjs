@@ -18,6 +18,7 @@ import {
   filterKnowledgeLibraries,
   flattenKnowledgeLibraries,
   formatRecordTime,
+  waveformBarCount,
   knowledgePoolFromSelection,
   knowledgeTeamGroups,
   nextPromptBatch,
@@ -104,6 +105,14 @@ test('推荐提问批次可循环切换，模型列表与提示词优化使用�
   assert.equal(optimizePrompt('  '), '');
   assert.equal(formatRecordTime(6), '0:06');
   assert.equal(formatRecordTime(75), '1:15');
+  assert.equal(waveformBarCount(0), 0);
+  assert.equal(waveformBarCount(3), 0);
+  assert.equal(waveformBarCount(4), 1);
+  assert.equal(waveformBarCount(10), 1);
+  assert.equal(waveformBarCount(11), 2);
+  assert.equal(waveformBarCount(516), 74);
+  assert.equal(waveformBarCount(592), 85);
+  assert.equal(waveformBarCount(516), Math.floor((516 + 3) / 7));
   assert.deepEqual(attachmentsAfterModeChange(QA_MODE, [{ name: 'a.png' }]), []);
   assert.equal(attachmentsAfterModeChange(AGENT_MODE, [{ name: 'a.png' }]).length, 1);
   assert.equal(QA_MODE_HINT, '基于知识库搜索，优先保证回答速度');
