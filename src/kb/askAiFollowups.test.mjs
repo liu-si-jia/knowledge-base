@@ -30,18 +30,20 @@ import {
 
 const now = Date.UTC(2026, 10, 27, 2, 0, 0);
 
-test('Agent 占位文案只补上「库」，问答占位保持不变', () => {
-  assert.equal(AGENT_MODE_PLACEHOLDER, '输入问题；“/”调用技能，“@”指定知识库');
+test('Agent 占位文案与问答模式对齐，不再提及调用技能', () => {
+  assert.equal(AGENT_MODE_PLACEHOLDER, '输入问题；“@”指定知识库');
   assert.equal(QA_MODE_PLACEHOLDER, '输入问题；“@”指定知识库');
+  assert.equal(AGENT_MODE_PLACEHOLDER, QA_MODE_PLACEHOLDER);
   assert.equal(AGENT_MODE_PLACEHOLDER.endsWith('知识库'), true);
 });
 
-test('只有竞品分析技能且为演示文案时才出确认卡片', () => {
-  assert.equal(shouldShowConfirmCard({ skills: [COMPETE_SKILL], question: CONFIRM_DEMO_QUESTION }), true);
-  assert.equal(shouldShowConfirmCard({ skills: [COMPETE_SKILL], question: '按这个库里的材料做分析' }), false);
-  assert.equal(shouldShowConfirmCard({ skills: [COMPETE_SKILL], knowledge: [HANDBOOK_LIBRARY], question: '按这个库里的材料做分析' }), false);
-  assert.equal(shouldShowConfirmCard({ skills: [], question: CONFIRM_DEMO_QUESTION }), false);
-  assert.equal(shouldShowConfirmCard({ skills: ['会议纪要'], question: '报销需要哪些材料' }), false);
+test('演示文案或历史标题即可出确认卡片，不再依赖技能', () => {
+  assert.equal(shouldShowConfirmCard({ question: CONFIRM_DEMO_QUESTION }), true);
+  assert.equal(shouldShowConfirmCard({ question: '帮我做竞品分析' }), true);
+  assert.equal(shouldShowConfirmCard({ question: '按这个库里的材料做分析' }), false);
+  assert.equal(shouldShowConfirmCard({ knowledge: [HANDBOOK_LIBRARY], question: '按这个库里的材料做分析' }), false);
+  assert.equal(shouldShowConfirmCard({ question: '报销需要哪些材料' }), false);
+  assert.equal(shouldShowConfirmCard({ question: '竞品分析需要关注哪些维度？' }), false);
 });
 
 test('确认卡片走通未选禁用、单选、添加取消与确认、提交续写', () => {
@@ -80,7 +82,8 @@ test('重新回答会清掉确认选择和续写，复制文本包含已选选�
     status: 'ready',
   };
   const copied = copyAnswerText(message, CONFIRM_INTRO);
-  assert.match(copied, /我会先加载竞品分析技能/);
+  assert.match(copied, /为明确分析目标/);
+  assert.equal(copied.includes('先加载竞品分析技能'), false);
   assert.match(copied, /这次想分析的对象是什么？/);
   assert.match(copied, /C\. 某个地区\/市场的竞争格局/);
   assert.match(copied, /A\. 做决策/);
@@ -117,7 +120,7 @@ test('5.5 预置会话覆盖五类及两种组合，且只有竞品分析演示�
   const personal = byTitle['个人知识库里有哪些文件'].messages[0];
   assert.deepEqual(personal.knowledge.map((item) => item.name), [PERSONAL_LIBRARY.name]);
   const compete = byTitle['帮我做竞品分析'].messages[0];
-  assert.deepEqual(compete.skills, [COMPETE_SKILL]);
+  assert.deepEqual(compete.skills || [], []);
   assert.equal(compete.question, CONFIRM_DEMO_QUESTION);
   assert.equal(compete.confirm.submitted, false);
   assert.equal(shouldShowConfirmCard(compete), true);
@@ -131,7 +134,7 @@ test('5.5 预置会话覆盖五类及两种组合，且只有竞品分析演示�
   assert.equal(comboShot.knowledge[0].name, '产品手册库');
   assert.equal(comboShot.attachments[0].kind, 'image');
   const comboSkill = byTitle['按库里的材料做分析'].messages[0];
-  assert.deepEqual(comboSkill.skills, [COMPETE_SKILL]);
+  assert.deepEqual(comboSkill.skills || [], []);
   assert.equal(comboSkill.knowledge[0].name, '产品手册库');
   assert.equal(comboSkill.confirm, null);
   assert.equal(shouldShowConfirmCard(comboSkill), false);
@@ -140,7 +143,6 @@ test('5.5 预置会话覆盖五类及两种组合，且只有竞品分析演示�
 test('现场发送构建的回合先进入生成中，确认卡片内容不提前露出', () => {
   const turn = buildGeneratedTurn({
     question: CONFIRM_DEMO_QUESTION,
-    skills: [COMPETE_SKILL],
     answer: { text: 'should not flash', citations: [] },
   });
   assert.equal(turn.status, 'generating');

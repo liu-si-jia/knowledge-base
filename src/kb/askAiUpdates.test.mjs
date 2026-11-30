@@ -108,7 +108,7 @@ test.describe('问AI八项展示与交互', { timeout: 180000 }, () => {
     return [...root.querySelectorAll('.ai-composer-tools [aria-label]')].map((item) => item.getAttribute('aria-label'));
   }
 
-  test('问AI首页去掉两处指定文案，并保留技能卡与换一换', async () => {
+  test('问AI首页去掉两处指定文案，并保留推荐提问与换一换', async () => {
     const document = await mount('#/ask');
     const ask = document.querySelector('.knowledge-ai-workspace, .ai-workbench');
     assert.ok(ask);
@@ -122,19 +122,22 @@ test.describe('问AI八项展示与交互', { timeout: 180000 }, () => {
     assert.equal(askText(document).includes('定时任务'), false);
     assert.equal(askText(document).includes('技能广场'), false);
     assert.match(askText(document), /今天想从哪里开始？/);
-    assert.match(askText(document), /知识问答/);
-    assert.match(askText(document), /帮我写作/);
-    assert.match(askText(document), /数据分析/);
-    assert.match(askText(document), /会议纪要/);
+    assert.match(askText(document), /报销需要哪些材料？/);
+    assert.match(askText(document), /帮我根据库里的材料起草一份说明/);
+    assert.match(askText(document), /竞品分析需要关注哪些维度？/);
+    assert.match(askText(document), /把交付复盘的结论整理成纪要/);
+    assert.equal(document.querySelector('.ai-skill-card, .ai-skill-refresh'), null);
+    assert.equal(ask.querySelectorAll('.ai-prompt-card').length, 4);
     assert.ok(byText(ask, '换一换'));
     await click(api, byText(ask, '换一换'));
-    assert.match(askText(document), /一键翻译文档/);
-    assert.match(askText(document), /制作调研 PPT/);
-    assert.equal(askText(document).includes('知识问答'), false);
+    assert.match(askText(document), /个人知识库里有哪些文件？/);
+    assert.match(askText(document), /知识库怎么授权给同事/);
+    assert.equal(askText(document).includes('报销需要哪些材料？'), false);
     const intro = readFileSync(new URL('../../public/product-introduction.html', import.meta.url), 'utf8');
     assert.equal(intro.includes('企业知识工作台'), false);
     assert.equal(intro.includes('提问、调用技能，或让 AI 直接完成一项工作。'), false);
-    assert.match(intro, /可提问、调用技能并查看历史对话/);
+    assert.match(intro, /可提问并查看历史对话/);
+    assert.equal(intro.includes('调用技能'), false);
   });
 
   test('产品主侧栏仍在，历史改为左侧抽屉并支持搜索、进入、重命名和删除', async () => {
@@ -280,10 +283,11 @@ test.describe('问AI八项展示与交互', { timeout: 180000 }, () => {
     await click(api, byText(menu, 'Agent 模式'));
     assert.match(document.querySelector('[aria-label="切换模式"]')?.textContent || '', /Agent 模式/);
     assert.equal(document.querySelector('[aria-label="选择模式"]'), null);
-    assert.deepEqual(toolLabels(composer), ['选择知识库', '技能', '上传附件', '上传图片', '深度思考']);
+    assert.deepEqual(toolLabels(composer), ['选择知识库', '上传附件', '上传图片', '深度思考']);
+    assert.equal(composer.querySelector('[aria-label="技能"]'), null);
     assert.equal((composer.textContent || '').trim().startsWith('0'), false);
     assert.equal(composer.querySelector('[aria-label="联网搜索"]'), null);
-    for (const label of ['选择知识库', '技能', '上传附件', '上传图片', '深度思考']) {
+    for (const label of ['选择知识库', '上传附件', '上传图片', '深度思考']) {
       const button = composer.querySelector(`.ai-composer-tools [aria-label="${label}"]`);
       assert.equal(button.getAttribute('title'), label);
     }
@@ -314,22 +318,17 @@ test.describe('问AI八项展示与交互', { timeout: 180000 }, () => {
     assert.equal(document.querySelector('[aria-label="切换模式"]')?.textContent.includes('问答模式'), true);
   });
 
-  test('技能窗口仍可通过 Agent 菜单打开，并提供搜索和探索更多', async () => {
+  test('Agent 模式不再提供技能图标、技能窗口和斜杠调用', async () => {
     const document = await mount('#/ask');
     await switchAgent(document);
-    await click(api, document.querySelector('.ai-composer-tools [aria-label="技能"]'));
-    const windowEl = document.querySelector('[aria-label="技能"]');
-    assert.ok(windowEl);
-    assert.equal(windowEl.querySelector('[aria-label="搜索技能"]')?.placeholder, '搜索技能');
-    assert.match(windowEl.textContent, /PPT 制作/);
-    assert.match(windowEl.textContent, /根据知识库和要求，生成PPT/);
-    assert.ok([...windowEl.querySelectorAll('.ai-skill-tag')].every((tag) => tag.textContent === '内置'));
-    assert.equal(windowEl.textContent.includes('专家'), false);
-    await click(api, [...windowEl.querySelectorAll('button')].find((button) => button.textContent.trim() === '探索更多技能'));
-    const more = document.querySelector('[aria-label="探索更多技能"]');
-    assert.ok(more);
-    assert.match(more.textContent, /帮我写作/);
-    assert.match(more.textContent, /会议纪要/);
+    const composer = document.querySelector('.ai-composer');
+    assert.equal(composer.querySelector('[aria-label="技能"]'), null);
+    assert.equal(document.querySelector('.ai-skill-window, [aria-label="技能"], [aria-label="探索更多技能"]'), null);
+    assert.equal(document.querySelector('.ai-composer textarea')?.placeholder, '输入问题；“@”指定知识库');
+    const textarea = document.querySelector('.ai-composer textarea');
+    await type(api, textarea, '/');
+    assert.equal(document.querySelector('.ai-skill-window, [aria-label="技能"], [aria-label="探索更多技能"]'), null);
+    assert.equal(textarea.value, '/');
   });
 
   test('录音条、优化提示词和模型选择使用模拟交互', async () => {
@@ -366,18 +365,16 @@ test.describe('问AI八项展示与交互', { timeout: 180000 }, () => {
     assert.match(document.querySelector('[aria-label="选择模型"]')?.textContent || '', /Hy4-Flash/);
   });
 
-  test('文档问AI入口只保留技能，不再出现专家，也不扩展新的问AI输入能力', async () => {
+  test('文档问AI入口改为推荐提问，不再出现技能或专家，也不扩展新的问AI输入能力', async () => {
     const document = await mount('#/doc/doc-faq?view=shared');
-    const picker = document.querySelector('.doc-capability-picker .capability-trigger, .capability-trigger');
-    assert.ok(picker);
-    assert.equal(picker.textContent.replace(/\s+/g, ''), '技能');
-    assert.equal(picker.getAttribute('aria-label'), '技能');
-    await click(api, picker);
-    const dialog = document.querySelector('[role="dialog"][aria-label="技能"]');
-    assert.ok(dialog);
-    assert.equal(dialog.textContent.includes('专家'), false);
-    assert.match(dialog.textContent, /PPT 制作|帮我写作|知识图解/);
+    assert.equal(document.querySelector('.doc-capability-picker, .capability-trigger, [aria-label="技能"]'), null);
+    const actions = [...document.querySelectorAll('.document-ai-actions button')].map((button) => button.textContent.replace(/\s+/g, ''));
+    assert.deepEqual(actions, ['总结这篇文档', '整理演示提纲', '梳理文档结构', '提炼关键要点']);
+    await click(api, [...document.querySelectorAll('.document-ai-actions button')].find((button) => button.textContent.includes('梳理文档结构')));
+    assert.match(document.querySelector('.question-bubble')?.textContent || '', /请按层级梳理这篇文档的主要内容/);
+    assert.equal((document.querySelector('.question-bubble')?.textContent || '').includes('帮我写作'), false);
     assert.equal(document.querySelector('[aria-label="输入设置"]'), null);
     assert.equal(document.querySelector('[aria-label="选择模型"]'), null);
+    assert.equal(document.querySelector('[aria-label="已选技能"], .doc-skill-chips'), null);
   });
 });

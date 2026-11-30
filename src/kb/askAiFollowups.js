@@ -1,10 +1,11 @@
 export const QA_MODE_PLACEHOLDER = '输入问题；“@”指定知识库';
-export const AGENT_MODE_PLACEHOLDER = '输入问题；“/”调用技能，“@”指定知识库';
+export const AGENT_MODE_PLACEHOLDER = '输入问题；“@”指定知识库';
 export const ASK_GENERATE_MS = 1000;
 export const ASK_COPIED_MS = 1500;
 export const COMPETE_SKILL = '竞品分析';
 export const CONFIRM_DEMO_QUESTION = '帮我用竞品分析的方式分析一下';
-export const CONFIRM_INTRO = '我会先加载竞品分析技能，明确流程后再与您确认分析目标。您这句需求里还缺关键信息：要分析的对象是什么？为了不做无用功，请先帮我确认两点：';
+export const CONFIRM_HISTORY_TITLE = '帮我做竞品分析';
+export const CONFIRM_INTRO = '为明确分析目标，您这句需求里还缺关键信息：要分析的对象是什么？为了不做无用功，请先帮我确认两点：';
 export const CONFIRM_HINT = '我已经向您展示了确认表单，请您选择：';
 export const CONFIRM_TITLE = '确认竞品分析目标';
 export const CONFIRM_HEAD = '和用户确认需求';
@@ -80,8 +81,9 @@ export function askGenerateDelay() {
   return Number.isFinite(override) ? override : ASK_GENERATE_MS;
 }
 
-export function shouldShowConfirmCard({ skills = [], question = '' } = {}) {
-  return (skills || []).includes(COMPETE_SKILL) && String(question || '').trim() === CONFIRM_DEMO_QUESTION;
+export function shouldShowConfirmCard({ question = '' } = {}) {
+  const text = String(question || '').trim();
+  return text === CONFIRM_DEMO_QUESTION || text === CONFIRM_HISTORY_TITLE;
 }
 
 export function createConfirmState() {
@@ -256,8 +258,7 @@ export function beginRegenerateMessage(message) {
 
 export function userMessageHasBlocks(message) {
   return !!(
-    (message.skills || []).length
-    || (message.knowledge || []).length
+    (message.knowledge || []).length
     || (message.attachments || []).length
   );
 }

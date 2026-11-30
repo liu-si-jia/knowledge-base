@@ -1,17 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  ArrowClockwise, ArrowUp, Books, Brain, CaretDoubleLeft, CaretDoubleRight, CaretDown, CaretUp,
-  ChartBar, Check, Clock, Copy, FileText, Globe, Image as ImageIcon, ListChecks, Microphone,
-  Paperclip, Plus, Robot, Sparkle, Square, Translate, TreeStructure, X,
+  ArrowClockwise, ArrowUp, Brain, CaretDoubleLeft, CaretDoubleRight, CaretDown, CaretUp,
+  ChartBar, Check, Clock, Copy, FileText, Folder, Globe, Image as ImageIcon, ListChecks, Microphone,
+  Paperclip, PencilSimple, Plus, Robot, Sparkle, Square, Users, X,
 } from '@phosphor-icons/react';
 import { can, nodeRole, visibleSpaces } from './store.js';
-import { AI_SKILLS } from './aiCatalog.js';
 import { createSeedHistory, renameHistory, upsertHistory } from './askHistory.js';
 import {
-  AGENT_MODE, AGENT_MODE_HINT, ASK_MODELS, ASK_SKILL_BATCHES, ASK_TOOL_LABELS, DEFAULT_ASK_MODEL_ID,
+  AGENT_MODE, AGENT_MODE_HINT, ASK_MODELS, ASK_PROMPT_BATCHES, ASK_TOOL_LABELS, DEFAULT_ASK_MODEL_ID,
   OPTIMIZE_PROMPT_DELAY_MS, OPTIMIZE_PROMPT_HINT, QA_MODE, QA_MODE_HINT, RECORDING_TRANSCRIPT,
   attachmentsAfterModeChange, availableKnowledgeSelection, formatConversationTime, formatRecordTime,
-  isImageAttachment, knowledgeLabel, knowledgePoolFromSelection, modelById, nextSkillBatch, optimizePrompt,
+  isImageAttachment, knowledgeLabel, knowledgePoolFromSelection, modelById, nextPromptBatch, optimizePrompt,
   selectionKey, toggleKnowledgeSelection,
 } from './askComposer.js';
 import {
@@ -19,33 +18,31 @@ import {
   PRESET_FILE, PRESET_IMAGE, QA_MODE_PLACEHOLDER, askGenerateDelay, attachmentPreview,
   beginRegenerateMessage, buildGeneratedTurn, canSubmitConfirm, cancelAddOption, changeAddDraft,
   commitAddOption, copyAnswerText, finalizeGeneratedMessage, optionsForQuestion, selectConfirmOption,
-  shouldShowConfirmCard, snapshotAttachments, startAddOption, submitConfirm, toggleConfirmExpanded,
+  snapshotAttachments, startAddOption, submitConfirm, toggleConfirmExpanded,
   userMessageHasBlocks,
 } from './askAiFollowups.js';
 import AskHistoryPanel from './AskHistoryPanel.jsx';
 import AskKnowledgePicker from './AskKnowledgePicker.jsx';
-import AskSkillPicker from './AskSkillPicker.jsx';
 import ContentIcon from './ContentIcon.jsx';
 import { LibraryIcon } from './libraryIcons.jsx';
 import { publicAsset } from '../publicAsset.js';
 import './askAi.css';
 
-const CARD_ICONS = {
-  qa: FileText,
-  write: Sparkle,
-  data: ChartBar,
-  meeting: FileText,
-  translate: Translate,
-  create: Books,
-  diagram: TreeStructure,
-  ppt: ChartBar,
+const PROMPT_ICONS = {
+  file: FileText,
+  write: PencilSimple,
+  chart: ChartBar,
+  notes: ListChecks,
+  folder: Folder,
+  preview: FileText,
+  todos: ListChecks,
+  grant: Users,
 };
 
 export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllowed }) {
   const spaces = visibleSpaces(state, userId);
   const [message, setMessage] = useState('');
   const [messages, setMessages] = useState([]);
-  const [skills, setSkills] = useState([]);
   const [knowledge, setKnowledge] = useState([]);
   const availableKnowledge = spaces.map((space) => space.id).join('|');
   useEffect(() => {
@@ -59,7 +56,9 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
   const [picker, setPicker] = useState('');
   const [mode, setMode] = useState(QA_MODE);
   const [modelId, setModelId] = useState(DEFAULT_ASK_MODEL_ID);
-  const [skillBatch, setSkillBatch] = useState(0);
+  const [promptBatch, setPromptBatch] = useState(0);
+  const composerInputRef = useRef(null);
+  const pendingComposerFocus = useRef(false);
   const [drawerOpen, setDrawerOpen] = useState(true);
   const [focusHistory, setFocusHistory] = useState(0);
   const [optimizing, setOptimizing] = useState(false);
@@ -125,7 +124,6 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
     setMessage('');
     setActiveId('');
     setPicker('');
-    setSkills([]);
     setAttachments((current) => {
       current.forEach((item) => { if (item.preview && item.preview.startsWith('blob:')) URL.revokeObjectURL(item.preview); });
       return [];
@@ -136,27 +134,15 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
   };
 
   const submit = (given) => {
-    const question = (given ?? message).replace(/[/@]$/, '').trim();
+    const question = (given ?? message).replace(/@$/, '').trim();
     if (!question) return;
-    const usedSkills = mode === AGENT_MODE ? [...skills] : [];
     const usedKnowledge = [...knowledge];
     const usedAttachments = snapshotAttachments(attachments);
-    const showConfirm = shouldShowConfirmCard({ skills: usedSkills, question });
     const answer = mockAnswer(state, userId, pool, question);
-    const task = usedSkills.length && !showConfirm
-      ? {
-        title: usedSkills[0],
-        status: '已完成',
-        output: usedSkills[0] === '会议纪要'
-          ? '已生成会议结论、待办和负责人。'
-          : `已基于 ${usedKnowledge.length ? usedKnowledge.map((item) => knowledgeLabel(state, item)).join('、') : '全部可见知识'} 生成可继续编辑的结果。`,
-      }
-      : null;
     const turn = {
       id: `ask-turn-${Date.now()}`,
       ...buildGeneratedTurn({
         question,
-        skills: usedSkills,
         knowledge: usedKnowledge,
         attachments: usedAttachments,
         answer,
@@ -165,7 +151,6 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
           deepThink,
           modelId,
           mode,
-          task,
         },
       }),
     };
@@ -176,7 +161,6 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
     setActiveId(conversationId);
     setMessage('');
     setPicker('');
-    setSkills([]);
     setKnowledge([]);
     setAttachments([]);
     setRecording('idle');
@@ -225,7 +209,6 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
     setMessages(item.messages || []);
     setMessage('');
     setPicker('');
-    setSkills([]);
     setAttachments((current) => {
       current.forEach((entry) => { if (entry.preview && entry.preview.startsWith('blob:')) URL.revokeObjectURL(entry.preview); });
       return [];
@@ -234,11 +217,6 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
     setDrawerOpen(true);
   };
 
-  const chooseSkill = (name) => {
-    setSkills((current) => (current.includes(name) ? current : [...current, name]));
-    setPicker('');
-    setMessage((current) => current.replace(/\/[^\s]*$/, ''));
-  };
   const chooseKnowledge = (item) => {
     if (!item || item.type === 'more') return;
     setKnowledge((current) => {
@@ -250,10 +228,9 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
   };
   const onMessageChange = (value) => {
     setMessage(value);
-    const trigger = value.match(/([/@])[^\s]*$/)?.[1];
+    const trigger = value.match(/(@)[^\s]*$/)?.[1];
     if (trigger === '@') setPicker('knowledge');
-    else if (trigger === '/' && mode === AGENT_MODE) setPicker('slash');
-    else if (picker === 'knowledge' || picker === 'slash' || picker === 'capability') setPicker('');
+    else if (picker === 'knowledge') setPicker('');
   };
   const startRecording = () => {
     setPicker('');
@@ -266,10 +243,20 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
   };
   const stopRecording = () => setRecording('stopped');
   const sendRecording = () => submit(RECORDING_TRANSCRIPT);
-  const runTemplate = (name) => {
-    if (mode === AGENT_MODE) setSkills((current) => (current.includes(name) ? current : [...current, name]));
-    setMessage(['数据分析', '制作调研 PPT'].includes(name) ? '请分析当前知识中的关键数据、风险和建议。' : `请使用${name}处理当前知识。`);
+  const applyPrompt = (text) => {
+    setPicker('');
+    setMessage(text);
+    pendingComposerFocus.current = true;
   };
+  useLayoutEffect(() => {
+    if (!pendingComposerFocus.current) return;
+    pendingComposerFocus.current = false;
+    const field = composerInputRef.current;
+    if (!field) return;
+    field.focus();
+    const end = field.value.length;
+    field.setSelectionRange(end, end);
+  }, [message]);
   const changeMode = (nextMode) => {
     if (nextMode === mode) return;
     setMode(nextMode);
@@ -278,7 +265,7 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
       if (next !== current) current.filter((item) => !next.includes(item)).forEach((item) => { if (item.preview && item.preview.startsWith('blob:')) URL.revokeObjectURL(item.preview); });
       return next;
     });
-    if (nextMode === QA_MODE && (picker === 'slash' || picker === 'capability' || picker === 'preset-image' || picker === 'preset-file')) {
+    if (nextMode === QA_MODE && (picker === 'preset-image' || picker === 'preset-file')) {
       setPicker('');
     }
   };
@@ -380,20 +367,18 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
               <p>企业知识助手</p>
               <h2>今天想从哪里开始？</h2>
             </div>
-            <div className="ai-template-grid ai-skill-cards">
-              {ASK_SKILL_BATCHES[skillBatch].map((card) => {
-                const Icon = CARD_ICONS[card.tone] || Sparkle;
+            <div className="ai-prompt-cards">
+              {ASK_PROMPT_BATCHES[promptBatch].map((card) => {
+                const Icon = PROMPT_ICONS[card.icon] || FileText;
                 return (
-                  <button key={card.name} type="button" className={`ai-skill-card tone-${card.tone}`} onClick={() => runTemplate(card.name)}>
-                    <span className="ai-skill-card-icon" aria-hidden="true"><Icon size={22} weight="fill" /></span>
-                    <strong>{card.name}</strong>
-                    <span>{card.description}</span>
-                    <i className="ai-skill-card-art" aria-hidden="true"><Icon size={72} weight="duotone" /></i>
+                  <button key={card.text} type="button" className={`ai-prompt-card tone-${card.tone}`} aria-label={card.text} onClick={() => applyPrompt(card.text)}>
+                    <span className="ai-prompt-card-icon" aria-hidden="true"><Icon size={20} /></span>
+                    <span className="ai-prompt-card-text">{card.text}</span>
                   </button>
                 );
               })}
             </div>
-            <button type="button" className="ai-skill-refresh" onClick={() => setSkillBatch((current) => nextSkillBatch(current))}>
+            <button type="button" className="ai-prompt-refresh" aria-label="换一批推荐提问" onClick={() => setPromptBatch((current) => nextPromptBatch(current))}>
               <ArrowClockwise size={15} />换一换
             </button>
           </div>
@@ -422,8 +407,6 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
           message={message}
           onMessageChange={onMessageChange}
           submit={submit}
-          skills={skills}
-          setSkills={setSkills}
           knowledge={knowledge}
           setKnowledge={setKnowledge}
           webSearch={webSearch}
@@ -443,8 +426,8 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
           picker={picker}
           setPicker={setPicker}
           spaces={spaces}
-          chooseSkill={chooseSkill}
           chooseKnowledge={chooseKnowledge}
+          inputRef={composerInputRef}
           mode={mode}
           changeMode={changeMode}
           modelId={modelId}
@@ -480,7 +463,6 @@ function HoverTip({ label, placement = 'below', children }) {
 function UserBubble({ item, state }) {
   const images = (item.attachments || []).filter((entry) => entry.kind === 'image');
   const files = (item.attachments || []).filter((entry) => entry.kind !== 'image');
-  const skills = item.skills || [];
   const knowledge = item.knowledge || [];
   const rich = userMessageHasBlocks(item);
   const shownImages = images.length > 4 ? images.slice(0, 4) : images;
@@ -517,14 +499,8 @@ function UserBubble({ item, state }) {
           ))}
         </div>
       )}
-      {!!(skills.length || knowledge.length) && (
+      {!!knowledge.length && (
         <div className="ai-user-chips">
-          {skills.map((skill) => (
-            <span className="ai-user-chip is-skill" key={`skill-${skill}`}>
-              <Sparkle size={14} weight="fill" />
-              <span>{skill}</span>
-            </span>
-          ))}
           {knowledge.map((entry) => (
             <span className="ai-user-chip is-knowledge" key={selectionKey(entry)}>
               {entry.type === 'library'
@@ -786,15 +762,14 @@ function ModelMenu({ modelId, setModelId, onClose, activeId, setActiveId, listId
 }
 
 function AIComposer({
-  state, userId, message, onMessageChange, submit, skills, setSkills, knowledge, setKnowledge,
+  state, userId, message, onMessageChange, submit, knowledge, setKnowledge,
   webSearch, setWebSearch, deepThink, setDeepThink, recording, recordSeconds, startRecording, cancelRecording,
-  stopRecording, sendRecording, attachments, addFiles, addPreset, removeAttachment, picker, setPicker, spaces, chooseSkill,
-  chooseKnowledge, mode, changeMode, modelId, setModelId, optimizing, runOptimize,
+  stopRecording, sendRecording, attachments, addFiles, addPreset, removeAttachment, picker, setPicker, spaces,
+  chooseKnowledge, inputRef, mode, changeMode, modelId, setModelId, optimizing, runOptimize,
 }) {
   const fileInput = useRef(null);
   const imageInput = useRef(null);
   const modelTriggerRef = useRef(null);
-  const showSkills = mode === AGENT_MODE && (picker === 'slash' || picker === 'capability');
   const showMention = picker === 'knowledge';
   const showModeMenu = picker === 'mode';
   const showModels = picker === 'models';
@@ -847,8 +822,7 @@ function AIComposer({
       closeModelMenu();
     }
   };
-  const hasChips = knowledge.length > 0 || (mode === AGENT_MODE && (skills.length > 0 || attachments.length > 0));
-  const visibleSkills = mode === AGENT_MODE ? skills : [];
+  const hasChips = knowledge.length > 0 || (mode === AGENT_MODE && attachments.length > 0);
   const visibleAttachments = mode === AGENT_MODE ? attachments : [];
   useEffect(() => {
     if (showModels) setModelActiveId(modelId);
@@ -884,12 +858,6 @@ function AIComposer({
               <button type="button" aria-label={`移除知识${knowledgeLabel(state, item)}`} onClick={() => setKnowledge((current) => current.filter((entry) => selectionKey(entry) !== selectionKey(item)))}><X size={11} /></button>
             </span>
           ))}
-          {visibleSkills.map((item) => (
-            <span className="composer-skill-chip" key={item}>
-              <Sparkle size={13} weight="fill" />{item}
-              <button type="button" aria-label={`移除技能${item}`} onClick={() => setSkills((current) => current.filter((value) => value !== item))}><X size={11} /></button>
-            </span>
-          ))}
           {visibleAttachments.map((item) => (
             <span className={`composer-skill-chip attachment-chip${item.kind === 'image' ? ' is-image' : ''}`} key={item.id}>
               {item.preview ? <img src={item.preview} alt="" /> : item.kind === 'image' ? <ImageIcon size={13} /> : <FileText size={13} />}
@@ -899,7 +867,6 @@ function AIComposer({
           ))}
         </div>
       )}
-      {showSkills && <AskSkillPicker onSelect={chooseSkill} onClose={() => setPicker('')} />}
       <AskKnowledgePicker
         open={showMention}
         mode={picker === 'knowledge-more' ? 'more' : 'list'}
@@ -913,14 +880,14 @@ function AIComposer({
         onClose={() => setPicker('')}
       />
       <textarea
+        ref={inputRef}
         value={message}
         onChange={(event) => onMessageChange(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === 'Escape') setPicker('');
           if (event.key === 'Enter' && !event.shiftKey) {
             event.preventDefault();
-            if (showSkills) chooseSkill(AI_SKILLS[0][0]);
-            else if (showMention && spaces[0]) chooseKnowledge({ type: 'library', id: spaces[0].id, name: spaces[0].name });
+            if (showMention && spaces[0]) chooseKnowledge({ type: 'library', id: spaces[0].id, name: spaces[0].name });
             else submit();
           }
         }}
@@ -971,17 +938,6 @@ function AIComposer({
             )}
             {mode === AGENT_MODE && (
               <>
-                <HoverTip label={ASK_TOOL_LABELS.skill} placement="above">
-                  <button
-                    type="button"
-                    className={visibleSkills.length || showSkills ? 'selected' : ''}
-                    aria-label={ASK_TOOL_LABELS.skill}
-                    title={ASK_TOOL_LABELS.skill}
-                    onClick={() => setPicker(showSkills ? '' : 'capability')}
-                  >
-                    <Sparkle size={16} weight="fill" />
-                  </button>
-                </HoverTip>
                 <span className="ai-hover-anchor">
                   <HoverTip label={ASK_TOOL_LABELS.attachment} placement="above">
                     <button

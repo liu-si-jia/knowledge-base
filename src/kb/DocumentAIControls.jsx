@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Books, CaretDown, Check, FileText, Folder, FolderOpen, MagnifyingGlass, Sparkle, X } from '@phosphor-icons/react';
-import { AI_SKILLS } from './aiCatalog.js';
+import { Books, CaretDown, Check, FileText, Folder, FolderOpen, MagnifyingGlass, X } from '@phosphor-icons/react';
 import { actualNodes, contentRights, contentTree, librariesForView, projectedEntries, libraryType } from './access.js';
 import { loadState } from './store.js';
 import { folderTrail } from './contentCreation.js';
@@ -27,21 +26,6 @@ function usePopover(open,onClose,kind){
     return()=>{window.removeEventListener('resize',place);window.removeEventListener('scroll',scroll,true);document.removeEventListener('pointerdown',outside);document.removeEventListener('focusin',outside);document.removeEventListener('keydown',escape,true);};
   },[open]);
   return {root,menu,trigger,position,compact};
-}
-
-export function DocumentCapabilityPicker({onSkillSelect}){
-  const [open,setOpen]=useState(false),[query,setQuery]=useState(''),search=useRef(null);
-  const popup=usePopover(open,()=>setOpen(false),'capability');
-  const options=AI_SKILLS.filter(([name,description])=>`${name}${description}`.toLowerCase().includes(query.trim().toLowerCase()));
-  useEffect(()=>{if(open)requestAnimationFrame(()=>search.current?.focus({preventScroll:true}));},[open]);
-  const choose=name=>{onSkillSelect(name);setOpen(false);setQuery('');};
-  return <div ref={popup.root} className="capability-picker doc-capability-picker"><div className="capability-trigger-shell">
-    <button ref={popup.trigger} type="button" className={`capability-trigger ${open?'active':''}`} aria-label="技能" title="技能" aria-haspopup="dialog" aria-expanded={open} onClick={()=>setOpen(!open)}><Sparkle size={18}/><span>技能</span><CaretDown className="capability-caret" size={12}/></button>
-  </div>{open&&createPortal(<div ref={popup.menu} className={`doc-ai-flyout ${popup.compact?'is-compact':''}`} style={popup.position} role="dialog" aria-label="技能">
-    <div className="doc-capability-options"><label className="doc-capability-search"><MagnifyingGlass size={15}/><input ref={search} aria-label="搜索技能" placeholder="搜索技能" value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing&&options.length){e.preventDefault();choose(options[0][0]);}}}/></label>
-      <div className="doc-capability-list">{options.map(([name,description])=><button type="button" key={name} onClick={()=>choose(name)}><span className="doc-capability-icon"><Sparkle size={18}/></span><span><strong>{name}</strong><small>{description}</small></span></button>)}{!options.length&&<p className="doc-picker-empty">没有匹配的技能</p>}</div>
-    </div>
-  </div>,document.body)}</div>;
 }
 
 const selectionKey=item=>`${item.type}:${item.id}`;

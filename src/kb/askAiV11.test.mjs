@@ -189,10 +189,11 @@ test.describe('问AI页 v1.1 交互闭环', { timeout: 180000 }, () => {
     assert.match(document.querySelector('.ai-user-chip.is-knowledge')?.textContent || '', /周宁的个人知识库/);
 
     await openHistory(document, '帮我做竞品分析');
-    assert.match(document.querySelector('.ai-user-chip.is-skill')?.textContent || '', /竞品分析/);
+    assert.equal(document.querySelector('.ai-user-chip.is-skill'), null);
     assert.match(document.querySelector('.knowledge-ai-user')?.textContent || '', /帮我用竞品分析的方式分析一下/);
     assert.ok(document.querySelector('.ai-confirm-toggle'));
     assert.match(document.querySelector('.ai-confirm-toggle')?.textContent || '', new RegExp(CONFIRM_HEAD));
+    assert.equal((document.querySelector('.ai-answer-card, .ai-thread')?.textContent || '').includes('先加载竞品分析技能'), false);
 
     await openHistory(document, '看看这张发票');
     assert.ok(document.querySelector('.knowledge-ai-user img, .ai-user-images'));
@@ -207,7 +208,7 @@ test.describe('问AI页 v1.1 交互闭环', { timeout: 180000 }, () => {
     assert.match(document.querySelector('.ai-user-chip.is-knowledge')?.textContent || '', /产品手册库/);
 
     await openHistory(document, '按库里的材料做分析');
-    assert.match(document.querySelector('.ai-user-chip.is-skill')?.textContent || '', /竞品分析/);
+    assert.equal(document.querySelector('.ai-user-chip.is-skill'), null);
     assert.match(document.querySelector('.ai-user-chip.is-knowledge')?.textContent || '', /产品手册库/);
     assert.equal(document.querySelector('.ai-confirm-card, .ai-confirm-toggle'), null);
   });
@@ -254,24 +255,18 @@ test.describe('问AI页 v1.1 交互闭环', { timeout: 180000 }, () => {
 
   test('现场发送先出现用户气泡和正在生成，演示文案才出确认卡片', async () => {
     const document = await mount('#/ask');
-    await click(api, document.querySelector('[aria-label="切换模式"]'));
-    await click(api, byText(document.querySelector('[aria-label="选择模式"]'), 'Agent 模式'));
-    await click(api, document.querySelector('[aria-label="技能"]'));
-    const skillDialog = document.querySelector('[aria-label="技能"], .ai-skill-window');
-    const skill = byText(skillDialog || document, '竞品分析');
-    assert.ok(skill);
-    await click(api, skill);
     const textarea = document.querySelector('.ai-composer textarea');
     await type(api, textarea, CONFIRM_DEMO_QUESTION);
     await click(api, document.querySelector('[aria-label="发送"]'));
-    assert.match(document.querySelector('.knowledge-ai-user')?.textContent || '', /竞品分析/);
     assert.match(document.querySelector('.knowledge-ai-user')?.textContent || '', new RegExp(CONFIRM_DEMO_QUESTION));
+    assert.equal(document.querySelector('.knowledge-ai-user .ai-user-chip.is-skill, .ai-user-chip.is-skill'), null);
     assert.match(document.querySelector('.ai-answer-pending')?.textContent || '', /正在生成/);
     assert.equal(document.querySelector('.ai-confirm-card'), null);
-    assert.equal((document.querySelector('.ai-composer-chips')?.textContent || '').includes('竞品分析'), false);
     await wait(api, 80);
     assert.ok(document.querySelector('.ai-confirm-card'));
     assert.match(document.querySelector('.ai-confirm-title')?.textContent || '', new RegExp(CONFIRM_TITLE));
+    assert.equal((document.querySelector('.ai-answer-card')?.textContent || '').includes('先加载竞品分析技能'), false);
+    assert.match(document.querySelector('.ai-answer-card')?.textContent || '', /为明确分析目标/);
   });
 
   test('进入确认卡片会话会滚到提交和收尾说明', async () => {

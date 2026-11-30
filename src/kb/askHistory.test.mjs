@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AI_MORE_SKILLS, AI_SKILLS, filterSkills } from './aiCatalog.js';
 import {
   HISTORY_DELETE_COPY,
   createSeedHistory,
@@ -47,12 +46,10 @@ test('历史对话支持搜索、重命名、删除和写回列表', () => {
   assert.equal(next[0].updatedAt, now);
 });
 
-test('技能目录对齐搜索、内置列表和更多技能，不含专家', () => {
-  assert.deepEqual(AI_SKILLS.map(([name]) => name), ['PPT 制作', '知识图解', '学习模式', '思维导图', '乐享技能创建', '竞品分析']);
-  assert.equal(AI_SKILLS[0][1], '根据知识库和要求，生成PPT');
-  assert.deepEqual(filterSkills(AI_SKILLS, '思维').map(([name]) => name), ['思维导图']);
-  assert.deepEqual(filterSkills(AI_SKILLS, '不存在的技能'), []);
-  assert.deepEqual(AI_MORE_SKILLS.map(([name]) => name), ['帮我写作', '知识总结', '数据分析', '会议纪要']);
-  assert.equal(JSON.stringify({ AI_SKILLS, AI_MORE_SKILLS }).includes('专家'), false);
+test('预置历史不再挂技能，删除文案保持不变', () => {
+  const items = createSeedHistory(now);
+  assert.equal(items.every((item) => (item.messages || []).every((message) => !(message.skills || []).length)), true);
+  const compete = items.find((item) => item.title === '帮我做竞品分析');
+  assert.ok(compete?.messages[0]?.confirm);
   assert.equal(HISTORY_DELETE_COPY, '这条对话将从历史中移除。');
 });

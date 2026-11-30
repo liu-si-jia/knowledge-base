@@ -47,7 +47,6 @@ export function createSeedHistory(now = Date.now()) {
     }),
     conversation('ask-hist-compete-confirm', '帮我做竞品分析', now - 2.4 * DAY, CONFIRM_INTRO, {
       question: '帮我用竞品分析的方式分析一下',
-      skills: ['竞品分析'],
       confirm: createConfirmState(),
       confirmHint: CONFIRM_HINT,
     }),
@@ -64,7 +63,6 @@ export function createSeedHistory(now = Date.now()) {
       question: '结合知识库和这张图，帮我看看授权说明',
     }),
     conversation('ask-hist-combo-skill', '按库里的材料做分析', now - 4.5 * DAY, '模拟回答：已按产品手册库里的材料，从能力、定价和近期动态给出一份可继续细化的分析提纲。', {
-      skills: ['竞品分析'],
       knowledge: [HANDBOOK_LIBRARY],
       question: '按这个库里的材料做分析',
     }),

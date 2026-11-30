@@ -10,14 +10,13 @@ export const ASK_TOOL_LABELS = {
   knowledge: '选择知识库',
   webSearch: '联网搜索',
   deepThink: '深度思考',
-  skill: '技能',
   attachment: '上传附件',
   image: '上传图片',
 };
 
 export function composerToolsForMode(mode) {
   return mode === AGENT_MODE
-    ? ['knowledge', 'skill', 'attachment', 'image', 'deepThink']
+    ? ['knowledge', 'attachment', 'image', 'deepThink']
     : ['knowledge', 'webSearch', 'deepThink'];
 }
 
@@ -129,23 +128,23 @@ export function knowledgePoolFromSelection(state, userId, selected) {
   return readable.filter((node) => libraries.has(node.spaceId) || ids.has(node.id));
 }
 
-export const ASK_SKILL_BATCHES = [
+export const ASK_PROMPT_BATCHES = [
   [
-    { name: '知识问答', description: '快速查找制度、流程与项目资料', tone: 'qa' },
-    { name: '帮我写作', description: '基于企业知识起草内容', tone: 'write' },
-    { name: '数据分析', description: '总结指标、风险和行动建议', tone: 'data' },
-    { name: '会议纪要', description: '沉淀结论并生成待办', tone: 'meeting' },
+    { text: '报销需要哪些材料？', tone: 'blue', icon: 'file' },
+    { text: '帮我根据库里的材料起草一份说明', tone: 'orange', icon: 'write' },
+    { text: '竞品分析需要关注哪些维度？', tone: 'green', icon: 'chart' },
+    { text: '把交付复盘的结论整理成纪要', tone: 'purple', icon: 'notes' },
   ],
   [
-    { name: '一键翻译文档', description: '把文档翻译成需要的语言', tone: 'translate' },
-    { name: '一键搭建知识库', description: '按主题快速生成知识库结构', tone: 'create' },
-    { name: '长文秒变知识图解', description: '把长文提炼成清晰图解', tone: 'diagram' },
-    { name: '制作调研 PPT', description: '根据调研材料生成演示文稿', tone: 'ppt' },
+    { text: '个人知识库里有哪些文件？', tone: 'blue', icon: 'folder' },
+    { text: '先看这份材料并给出要点', tone: 'orange', icon: 'preview' },
+    { text: '本周待办事项有哪些？', tone: 'green', icon: 'todos' },
+    { text: '知识库怎么授权给同事', tone: 'purple', icon: 'grant' },
   ],
 ];
 
-export function nextSkillBatch(index) {
-  const total = ASK_SKILL_BATCHES.length;
+export function nextPromptBatch(index) {
+  const total = ASK_PROMPT_BATCHES.length;
   return ((index % total) + 1) % total;
 }
 

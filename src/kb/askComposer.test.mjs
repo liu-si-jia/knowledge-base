@@ -4,7 +4,7 @@ import { seedState, normalizeState } from './store.js';
 import {
   AGENT_MODE,
   ASK_MODELS,
-  ASK_SKILL_BATCHES,
+  ASK_PROMPT_BATCHES,
   ASK_TOOL_LABELS,
   DEFAULT_ASK_MODEL_ID,
   QA_MODE,
@@ -20,7 +20,7 @@ import {
   formatRecordTime,
   knowledgePoolFromSelection,
   knowledgeTeamGroups,
-  nextSkillBatch,
+  nextPromptBatch,
   optimizePrompt,
   recentKnowledgeItems,
   selectionKey,
@@ -80,12 +80,13 @@ test('已选知识可用于过滤提问范围，并在不可访问时剔除', ()
   assert.deepEqual(filterKnowledgeGroups(groups, '产品团队', nodesBySpace), []);
 });
 
-test('技能批次可循环切换，模型列表与提示词优化使用模拟数据', () => {
-  assert.equal(ASK_SKILL_BATCHES.length >= 2, true);
-  assert.deepEqual(ASK_SKILL_BATCHES[0].map((item) => item.name), ['知识问答', '帮我写作', '数据分析', '会议纪要']);
-  assert.deepEqual(ASK_SKILL_BATCHES[1].map((item) => item.name), ['一键翻译文档', '一键搭建知识库', '长文秒变知识图解', '制作调研 PPT']);
-  assert.equal(nextSkillBatch(0), 1);
-  assert.equal(nextSkillBatch(1), 0);
+test('推荐提问批次可循环切换，模型列表与提示词优化使用模拟数据', () => {
+  assert.equal(ASK_PROMPT_BATCHES.length >= 2, true);
+  assert.deepEqual(ASK_PROMPT_BATCHES[0].map((item) => item.text), ['报销需要哪些材料？', '帮我根据库里的材料起草一份说明', '竞品分析需要关注哪些维度？', '把交付复盘的结论整理成纪要']);
+  assert.deepEqual(ASK_PROMPT_BATCHES[1].map((item) => item.text), ['个人知识库里有哪些文件？', '先看这份材料并给出要点', '本周待办事项有哪些？', '知识库怎么授权给同事']);
+  assert.equal(nextPromptBatch(0), 1);
+  assert.equal(nextPromptBatch(1), 0);
+  assert.equal(nextPromptBatch(3), 0);
   assert.equal(DEFAULT_ASK_MODEL_ID, 'deepseek-v4.1-flash');
   assert.equal(ASK_MODELS[0].name, 'DeepSeek-V4.1-Flash');
   assert.deepEqual(ASK_MODELS.map((item) => item.name), [
@@ -109,11 +110,11 @@ test('技能批次可循环切换，模型列表与提示词优化使用模拟�
   assert.equal(AGENT_MODE_HINT, 'Agent 可自主规划与执行复杂任务');
   assert.equal(OPTIMIZE_PROMPT_HINT, '点我帮你优化提示词');
   assert.deepEqual(composerToolsForMode(QA_MODE), ['knowledge', 'webSearch', 'deepThink']);
-  assert.deepEqual(composerToolsForMode(AGENT_MODE), ['knowledge', 'skill', 'attachment', 'image', 'deepThink']);
+  assert.deepEqual(composerToolsForMode(AGENT_MODE), ['knowledge', 'attachment', 'image', 'deepThink']);
   assert.equal(ASK_TOOL_LABELS.knowledge, '选择知识库');
   assert.equal(ASK_TOOL_LABELS.webSearch, '联网搜索');
   assert.equal(ASK_TOOL_LABELS.deepThink, '深度思考');
-  assert.equal(ASK_TOOL_LABELS.skill, '技能');
+  assert.equal('skill' in ASK_TOOL_LABELS, false);
   assert.equal(ASK_TOOL_LABELS.attachment, '上传附件');
   assert.equal(ASK_TOOL_LABELS.image, '上传图片');
 });
