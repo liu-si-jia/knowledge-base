@@ -1,0 +1,127 @@
+按规范 v1.0 统一问AI页样式、布局和对齐 · 制作方自测
+日期：2026-11-30（Asia/Shanghai）
+性质：制作方自测，不是独立验收，不代表验收通过。请勿合并、不要发 Pages、不要操作云效。
+基线：GitHub main 0988f427b7bc7e1ae4f53cb80707d24887f0fbda（tree eb3ac904e1bb682f42b1679649df290d436b0319）
+分支：local/ask-ai-layout-alignment
+工作区：/workspace/kb-ask-ai-layout-20261130-8fe4edee
+预览：http://127.0.0.1:5179/knowledge-base-prototype/（未占用已占用的 :5173–:5178）
+规范：v1.0（2026-11-30），未把规范文件提交进仓库。
+范围：只改问 AI 页样式、布局和对齐。未增加功能；未改已确认的输入框交互（模式名在输入框内部左下角，下拉切换问答 / Agent；问答图标 @、联网搜索、深度思考；Agent 图标 @、技能、附件、图片、深度思考）。未改全局 `.knowledge-shell .knowledge-page` 等规则，只用问 AI 页更高优先级选择器覆盖 styles.css 遗留规则。未把 11-27 那次八项风格建议混进来。未改主导航、主页、知识广场、管理后台、OnlyOffice 蒙层。默认演示身份仍是「周宁」。禁止使用 Cursor 云端 Agent，改动在盒子本地完成。
+
+命令与计数
+1. node --test src/kb/askAiLayout.test.mjs
+   结果：通过 3，失败 0。锁定内容柱令牌与 18px 左缘、确认未改全局 knowledge-page 规则，以及模型菜单名称 / 标签 / 对勾三列结构（限时折扣不再包在名称 span 里，无标签行保留空的 52px 占位）。
+2. node --test src/kb/*.test.mjs
+   结果：通过 196，失败 0，取消 0，跳过 0。
+   基线为 193 项，本次新增 3 项布局锁定用例（askAiLayout.test.mjs），既有 193 项全部通过，含 askAiUpdates / askComposer 等输入框交互回归。
+   汇总行：tests 196 / suites 7 / pass 196 / fail 0 / skipped 0。
+
+量取方法
+视口 1280×800，设备像素比 1，左侧主导航展开 228px。本机 Vite 预览 + 系统 Chrome（playwright-core + /usr/bin/google-chrome）量取计算样式与 getBoundingClientRect。打开前走预览默认会话。改前对照截取自同一工作区、同一基线 SHA、同一端口在改动前的本地预览。截图不入库，保存在 /workspace/kb-ask-ai-layout-20261130-evidence/。
+
+规范第 11 节 8 条（全部通过）
+
+1. 历史栏展开时抽屉左缘贴主导航、上下拉满 —— 通过
+   - 主导航：x=0，w=228，h=800，右缘 x=228
+   - 历史栏 .ai-session-drawer：x=228，y=0，w=280，h=800，下缘 y=800
+   - 与主导航右缘差值 = 0，不再有白缝
+   - .knowledge-page 计算 padding 由改前 14px 44px 70px 变为 0；工作区 .knowledge-ai-workspace 由改前 x=272 y=14 w=964 h=716 变为 x=228 y=0 w=1052 h=800
+   - 底边不再有横贯空白
+
+2. 欢迎区、技能卡行、「换一换」右缘、输入框、底部提示同宽同轴 —— 通过
+   历史栏收起（主区 1052px）：
+   - 欢迎区 / 技能卡行 / 输入框 / 底部提示宽度均为 800px
+   - 水平中心均 = 754
+   - 技能卡行右缘 = 「换一换」右缘 = 1079.98
+   历史栏展开（主区 772px）：
+   - 四者宽度均为 calc(100% - 48px) = 724px（不再被 800 上限限制）
+   - 水平中心均 = 894
+   - 技能卡行右缘 = 「换一换」右缘 = 1256
+   - 改前收起时卡片 916px、输入框 760px、提示 964px 的错位已消除
+
+3. 输入框底边距 36px，提示底边距 10px，提示与输入框同宽 —— 通过
+   - 输入框 bottom 计算值 36px，距工作区底边 36px（工作区已拉满视口，亦距视口底边 36px）
+   - 提示 bottom 计算值 10px，距工作区底边 10px
+   - 展开时二者宽均为 724px，收起时均为 800px，左右缘重合
+   - 改前为输入框 34px、提示 8px，提示按主区全宽
+
+4. 占位文案左缘与模式名文字左缘差值 = 0（输入框内 18px） —— 通过
+   - textarea padding 计算值：16px 18px 8px 18px（左 18px）
+   - 工具条 padding-left：10px；模式按钮 padding-left：8px；10+8=18px
+   - 占位文案左缘与「问答模式 / Agent 模式」文字左缘均在输入框边框盒左缘 + 19px（1px 描边 + 18px 内缘），差值为 0
+   - 问答模式与 Agent 模式该差值均为 0
+
+5. 历史栏 16px 栅格 —— 通过
+   相对抽屉左缘：
+   - 「问 AI」标题文字左缘 = 16px
+   - 「+ 新会话」盒子左缘 = 16px（改前 12px）
+   - 「历史对话」左缘 = 16px
+   - 搜索盒子左缘 = 16px（改前 12px）
+   - 「近7天 / 更早」文字左缘 = 16px
+   - 会话列表文字左缘 = 16px（列表区 8px + 行内 padding 8px；行悬停底比文字左右各宽 8px，有意保留）
+   - 栏宽保持 280px
+
+6. 模型菜单右缘对齐触发器，三列对齐 —— 通过
+   - 菜单宽 280px（改前 260px），right:0，bottom:36px
+   - 触发器右缘 = 菜单右缘 = 1163
+   - 结构改为三个并列子节点：.ai-model-name | .ai-model-badge（固定 52px，无标签也留空位）| .ai-model-check（16px）
+   - 量取：标签列 x 均为 1070、宽 52px；对勾列 x 均为 1130、宽 16px
+   - 「限时折扣」已从名称 span 中拿出；未加模型图标
+
+7. 进入已有会话后，对话区与输入框同宽，底部留白规则与欢迎页相同 —— 通过
+   - 打开「报销需要哪些材料」后：对话区 / 输入框 / 提示宽度均为 724px，水平中心均 = 894
+   - 对话区 padding = 12px 0 180px（已去掉左右 28px；改前容器 684px、左右 28px、底 210px）
+   - 输入框距工作区底 36px，提示距工作区底 10px
+   - 会话顶栏标题在顶栏内水平布局，未强行与 800 柱左齐
+
+8. 主页、知识广场内容区内边距未被问 AI 的 padding:0 影响 —— 通过
+   - 主页 .knowledge-page：padding 仍为 14px 44px 70px，overflow:auto，x=228 y=0 w=1052 h=800，页内无 .ask-page-frame
+   - 知识广场 #/plaza：padding 同样为 14px 44px 70px，overflow:auto，尺寸相同
+
+其他已按规范核对（非第 11 节条文，一并记录）
+- 欢迎区 padding-top 32px、padding-bottom 180px，在顶栏下沿与输入框上沿之间垂直居中（justify-content:center）
+- 「企业知识助手」与主标题间距 8px（覆盖了全局 .greeting 遗留的 gap:20px）；标题与技能卡行间距 28px
+- 字号保持现状：欢迎标题 30px/700，辅助标题 13px/700，技能卡标题 14px、描述 12px，「换一换」13px，模式名 13px/500，模型触发器 12px，底部提示 11px/16px 行高，历史标题「问 AI」16px/700，分组 12px/600，会话列表 13px
+- 技能卡描述最多 2 行省略（-webkit-line-clamp:2）
+- @media (max-width: 900px) 历史栏 232px、卡片两列，以及 @media (max-width: 760px) 卡片单列、历史栏悬浮均保留；760px 下欢迎区、对话区、输入框、提示同步为 width: calc(100% - 32px)
+
+证据截图（/workspace/kb-ask-ai-layout-20261130-evidence/，不入库）
+改前（同一基线本地预览）：
+- before-01-drawer-expanded-qa.png
+- before-02-drawer-collapsed-qa.png
+- before-03-mode-menu.png
+- before-04-agent-mode.png
+- before-05-model-menu.png
+- before-06-existing-session.png
+- before-07-home-unaffected.png
+- before-08-plaza-unaffected.png
+改后：
+- after-01-drawer-expanded-qa.png（历史栏展开、问答模式欢迎页）
+- after-02-drawer-collapsed-qa.png（历史栏收起，内容柱 800px 同轴）
+- after-03-mode-menu.png（模式下降）
+- after-04-agent-mode.png（Agent 模式图标）
+- after-05-model-menu.png（模型菜单三列：名称 | 限时折扣 | 对勾）
+- after-06-existing-session.png（进入已有会话）
+- after-07-home-unaffected.png（主页内边距仍在）
+- after-08-plaza-unaffected.png（知识广场内边距仍在）
+量取数据：before-measures.json、after-measures.json
+无头 Chrome 下操作系统原生 title 气泡通常不会画出，故未提供悬停 tooltip 截图，也不伪造。
+
+改了什么
+- src/kb/askAi.css：写入设计令牌；仅用问 AI 页选择器把该页 padding 改为 0、工作区拉满；落地 --ai-content-max；锁死 18px 左缘；历史栏 16px 栅格；模型菜单 280px 与三列样式；欢迎区垂直居中与 28/8 节奏；覆盖 styles.css 遗留宽高和 padding。
+- src/kb/AskPage.jsx：模型下拉把「限时折扣」从名称 span 中拿出，做成名称 / 标签占位 / 对勾三个并列子节点。
+- src/kb/askAiLayout.test.mjs：新增 3 项稳定单测。
+- qa/2026-11-30/问AI页样式布局对齐/制作方自测结果.txt：本文件。
+
+没改什么
+- src/styles.css、src/kb/product-fit.css 等全局规则本身
+- 输入框交互、图标组合、@ 位置、选知识库流程
+- 主导航、主页、知识广场、管理后台、OnlyOffice 蒙层
+- 11-27 八项风格建议未混入
+- 未改冻结工作区 /workspace/kb-ask-ai-toolbar-20261130-8fe4edee 及其 evidence，以及 11-27 及更早的 kb-* 工作区
+- 规范文件未入库
+
+未覆盖
+- 制作方自测不是独立验收，也未声称视觉验收通过。完成后等产品设计负责人核对再安排合并并发布预览。
+- 未覆盖完整移动端视口矩阵的逐像素验收（已保留既有 ≤900 / ≤760 规则并同步 760px 宽度公式，但本报告主量取视口为 1280×800）。
+- 未发布 GitHub Pages，未合并 PR，未操作云效，未使用 Cursor 云端 Agent，未 force push，未使用 --no-verify。

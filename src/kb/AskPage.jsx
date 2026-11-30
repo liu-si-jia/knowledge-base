@@ -418,11 +418,9 @@ function ModelMenu({ modelId, setModelId, onClose }) {
           className={item.id === modelId ? 'is-selected' : ''}
           onClick={() => { setModelId(item.id); onClose(); }}
         >
-          <span>
-            {item.name}
-            {item.badge && <em>{item.badge}</em>}
-          </span>
-          {item.id === modelId && <span className="ai-model-check" aria-hidden="true">✓</span>}
+          <span className="ai-model-name">{item.name}</span>
+          {item.badge ? <em className="ai-model-badge">{item.badge}</em> : <span className="ai-model-badge" aria-hidden="true" />}
+          <span className="ai-model-check" aria-hidden="true">{item.id === modelId ? '✓' : ''}</span>
         </button>
       ))}
     </section>
