@@ -701,10 +701,15 @@ function ConfirmCard({ confirm, hint, onChange }) {
   );
 }
 
-function useDismiss(open, onClose, root) {
+function useDismiss(open, onClose, root, except) {
   useEffect(() => {
     if (!open) return undefined;
-    const onPointer = (event) => { if (!root.current?.contains(event.target)) onClose(); };
+    const onPointer = (event) => {
+      const target = event.target;
+      if (root.current?.contains(target)) return;
+      if (except?.current?.contains(target)) return;
+      onClose();
+    };
     const onKey = (event) => { if (event.key === 'Escape') { event.preventDefault(); onClose(); } };
     document.addEventListener('pointerdown', onPointer);
     document.addEventListener('keydown', onKey, true);
@@ -712,7 +717,7 @@ function useDismiss(open, onClose, root) {
       document.removeEventListener('pointerdown', onPointer);
       document.removeEventListener('keydown', onKey, true);
     };
-  }, [open, onClose, root]);
+  }, [open, onClose, root, except]);
 }
 
 function PresetMenu({ label, children, onClose }) {
@@ -753,7 +758,7 @@ function ModeMenu({ mode, changeMode, onClose }) {
 
 function ModelMenu({ modelId, setModelId, onClose, activeId, setActiveId, listId, triggerRef }) {
   const root = useRef(null);
-  useDismiss(true, onClose, root);
+  useDismiss(true, onClose, root, triggerRef);
   return (
     <section ref={root} id={listId} className="ai-model-menu" role="listbox" aria-label="选择模型">
       {ASK_MODELS.map((item, index) => {

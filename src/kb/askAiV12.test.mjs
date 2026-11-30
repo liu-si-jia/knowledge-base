@@ -99,6 +99,25 @@ const keyDown = async (api, element, key, options = {}) => {
   });
 };
 
+// Real pointer sequence, flushing React between pointerdown and click
+// so a dismiss-on-pointerdown cannot be hidden by a batched el.click().
+const pointerGesture = async (api, element) => {
+  const { window } = api.dom;
+  const fire = (type) => element.dispatchEvent(new window.MouseEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    view: window,
+    button: 0,
+    buttons: type === 'pointerdown' || type === 'mousedown' ? 1 : 0,
+  }));
+  await api.act(async () => { fire('pointerdown'); });
+  await api.act(async () => {
+    fire('mousedown');
+    fire('mouseup');
+    fire('click');
+  });
+};
+
 test('v1.2 源码锁定：无营销标签、两列菜单、图标按钮光学居中，且未改 styles.css', () => {
   assert.equal(composer.includes('限时折扣'), false);
   assert.equal(composer.includes('badge:'), false);
@@ -196,5 +215,41 @@ test('模型菜单鼠标悬停跟随活动项，点击选中后关闭并回焦�
   });
   assert.equal(window.document.querySelector('.ai-model-menu'), null);
   assert.equal(trigger.textContent.trim(), previous);
+  await api.act(async () => root.unmount());
+});
+
+test('模型菜单已打开时再点触发器：pointerdown+click 只关不重开，选择不变', async () => {
+  const dom = installBrowser();
+  const api = { ...await boot(dom), dom };
+  const { window } = dom;
+  const root = await mountAsk(api);
+  const trigger = window.document.querySelector('.ai-model-trigger');
+  const initial = trigger.textContent.trim();
+  await pointerGesture(api, trigger);
+  assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+  assert.ok(window.document.querySelector('.ai-model-menu[role="listbox"]'));
+
+  await pointerGesture(api, trigger);
+  assert.equal(window.document.querySelector('.ai-model-menu'), null);
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+  assert.equal(trigger.textContent.trim(), initial);
+
+  // A third gesture opens again; the same selection is still the active item.
+  await pointerGesture(api, trigger);
+  const menu = window.document.querySelector('.ai-model-menu[role="listbox"]');
+  assert.ok(menu);
+  assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+  assert.equal(trigger.textContent.trim(), initial);
+  const selected = [...menu.querySelectorAll('[role="option"]')].filter((row) => row.getAttribute('aria-selected') === 'true');
+  assert.equal(selected.length, 1);
+  assert.equal(selected[0].querySelector('.ai-model-name').textContent.trim(), initial);
+
+  // Clicking outside still closes and keeps the selection.
+  await api.act(async () => {
+    window.document.body.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true }));
+  });
+  assert.equal(window.document.querySelector('.ai-model-menu'), null);
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+  assert.equal(trigger.textContent.trim(), initial);
   await api.act(async () => root.unmount());
 });
