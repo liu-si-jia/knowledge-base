@@ -145,10 +145,10 @@ export function nextSkillBatch(index) {
 export const ASK_MODELS = [
   { id: 'deepseek-v4.1-flash', name: 'DeepSeek-V4.1-Flash' },
   { id: 'deepseek-v4-pro', name: 'DeepSeek-V4-Pro' },
-  { id: 'deepseek-v4-flash', name: 'DeepSeek-V4-Flash', badge: '限时折扣' },
+  { id: 'deepseek-v4-flash', name: 'DeepSeek-V4-Flash' },
   { id: 'hy4-flash', name: 'Hy4-Flash' },
   { id: 'hy4', name: 'Hy4' },
-  { id: 'hy4-preview', name: 'Hy4-preview', badge: '限时折扣' },
+  { id: 'hy4-preview', name: 'Hy4-preview' },
   { id: 'hy3', name: 'Hy3' },
 ];
 

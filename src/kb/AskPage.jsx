@@ -751,25 +751,31 @@ function ModeMenu({ mode, changeMode, onClose }) {
   );
 }
 
-function ModelMenu({ modelId, setModelId, onClose }) {
+function ModelMenu({ modelId, setModelId, onClose, activeId, setActiveId, listId, triggerRef }) {
   const root = useRef(null);
   useDismiss(true, onClose, root);
   return (
-    <section ref={root} className="ai-model-menu" role="listbox" aria-label="选择模型">
-      {ASK_MODELS.map((item) => (
-        <button
-          key={item.id}
-          type="button"
-          role="option"
-          aria-selected={item.id === modelId}
-          className={item.id === modelId ? 'is-selected' : ''}
-          onClick={() => { setModelId(item.id); onClose(); }}
-        >
-          <span className="ai-model-name">{item.name}</span>
-          {item.badge ? <em className="ai-model-badge">{item.badge}</em> : <span className="ai-model-badge" aria-hidden="true" />}
-          <span className="ai-model-check" aria-hidden="true">{item.id === modelId ? '✓' : ''}</span>
-        </button>
-      ))}
+    <section ref={root} id={listId} className="ai-model-menu" role="listbox" aria-label="选择模型">
+      {ASK_MODELS.map((item, index) => {
+        const selected = item.id === modelId;
+        const active = item.id === activeId;
+        return (
+          <button
+            key={item.id}
+            id={`ai-model-option-${index}`}
+            type="button"
+            role="option"
+            tabIndex={-1}
+            aria-selected={selected}
+            className={`${selected ? 'is-selected' : ''}${active ? ' is-active' : ''}`.trim()}
+            onMouseEnter={() => setActiveId(item.id)}
+            onClick={() => { setModelId(item.id); onClose(); triggerRef.current?.focus(); }}
+          >
+            <span className="ai-model-name">{item.name}</span>
+            <span className="ai-model-check" aria-hidden="true">{selected ? <Check size={16} weight="bold" /> : null}</span>
+          </button>
+        );
+      })}
     </section>
   );
 }
@@ -782,13 +788,66 @@ function AIComposer({
 }) {
   const fileInput = useRef(null);
   const imageInput = useRef(null);
+  const modelTriggerRef = useRef(null);
   const showSkills = mode === AGENT_MODE && (picker === 'slash' || picker === 'capability');
   const showMention = picker === 'knowledge';
   const showModeMenu = picker === 'mode';
   const showModels = picker === 'models';
+  const modelListId = 'ai-model-listbox';
+  const [modelActiveId, setModelActiveId] = useState(modelId);
+  const closeModelMenu = (options = {}) => {
+    setPicker((current) => (current === 'models' ? '' : current));
+    if (options.focusTrigger) modelTriggerRef.current?.focus();
+  };
+  const moveModelActive = (direction) => {
+    setModelActiveId((current) => {
+      const index = ASK_MODELS.findIndex((item) => item.id === current);
+      const start = index < 0 ? 0 : index;
+      const next = (start + direction + ASK_MODELS.length) % ASK_MODELS.length;
+      return ASK_MODELS[next].id;
+    });
+  };
+  const selectActiveModel = () => {
+    const item = ASK_MODELS.find((entry) => entry.id === modelActiveId) || modelById(modelId);
+    setModelId(item.id);
+    closeModelMenu({ focusTrigger: true });
+  };
+  const onModelTriggerKeyDown = (event) => {
+    if (!showModels) return;
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      event.stopPropagation();
+      moveModelActive(1);
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      event.stopPropagation();
+      moveModelActive(-1);
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      event.stopPropagation();
+      setModelActiveId(ASK_MODELS[0].id);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      event.stopPropagation();
+      setModelActiveId(ASK_MODELS[ASK_MODELS.length - 1].id);
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      event.stopPropagation();
+      selectActiveModel();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeModelMenu({ focusTrigger: true });
+    } else if (event.key === 'Tab') {
+      closeModelMenu();
+    }
+  };
   const hasChips = knowledge.length > 0 || (mode === AGENT_MODE && (skills.length > 0 || attachments.length > 0));
   const visibleSkills = mode === AGENT_MODE ? skills : [];
   const visibleAttachments = mode === AGENT_MODE ? attachments : [];
+  useEffect(() => {
+    if (showModels) setModelActiveId(modelId);
+  }, [showModels, modelId]);
   const openUpload = (kind) => {
     setPicker(kind === 'image' ? 'preset-image' : 'preset-file');
   };
@@ -987,10 +1046,31 @@ function AIComposer({
             </button>
           )}
           <div className="ai-model-picker">
-            <button type="button" className="ai-model-trigger" aria-haspopup="listbox" aria-expanded={showModels} aria-label="选择模型" onClick={() => setPicker(showModels ? '' : 'models')}>
+            <button
+              ref={modelTriggerRef}
+              type="button"
+              className="ai-model-trigger"
+              aria-haspopup="listbox"
+              aria-expanded={showModels}
+              aria-label="选择模型"
+              aria-controls={showModels ? modelListId : undefined}
+              aria-activedescendant={showModels ? `ai-model-option-${Math.max(0, ASK_MODELS.findIndex((item) => item.id === modelActiveId))}` : undefined}
+              onClick={() => setPicker(showModels ? '' : 'models')}
+              onKeyDown={onModelTriggerKeyDown}
+            >
               {modelById(modelId).name}
             </button>
-            {showModels && <ModelMenu modelId={modelId} setModelId={setModelId} onClose={() => setPicker('')} />}
+            {showModels && (
+              <ModelMenu
+                modelId={modelId}
+                setModelId={setModelId}
+                onClose={() => closeModelMenu()}
+                activeId={modelActiveId}
+                setActiveId={setModelActiveId}
+                listId={modelListId}
+                triggerRef={modelTriggerRef}
+              />
+            )}
           </div>
           <i />
           <button className="voice-input" type="button" aria-label="开始语音输入" onClick={startRecording}>

@@ -1,0 +1,79 @@
+按规范 v1.2 一次落地问AI页两点跟进 · 制作方自测
+日期：2026-11-30（Asia/Shanghai）
+性质：制作方自测，不是独立验收，不代表验收通过。请勿合并、不要发 Pages、不要操作云效。
+基线：GitHub main a35e2db742c2145775ddc23416972f593d206802（tree 7fed68cda5c4bfdfb3e6c52ba97fae7f2b6c9271；加工前用 gh 独立核对，与负责人给出的 SHA 一致，未漂移）
+分支：local/ask-ai-v1.2-followups
+工作区：/workspace/kb-ask-ai-v1.2-20261130-8fe4edee（新克隆，未复用 /workspace/kb-ask-ai-v1.1-20261130-8fe4edee 及更早冻结目录）
+预览：http://127.0.0.1:5181/knowledge-base-prototype/（未占用已占用的 :5173–:5180）
+规范：权威 v1.2（/workspace/ask-ai-layout-spec-20261130-v1.2.md，175 行，已读全文）+ 仍有效的 v1.1 / v1.0。只覆盖 v1.2 第 0 节写明的条款。未把规范文件提交进仓库。
+范围：同一轮改完两点：① 输入框左簇按墨水/图形中线光学对齐；② 模型菜单去掉「限时折扣」与 52px 空位列，改为名称 + 对勾两列，并补齐悬停与键盘 listbox。未改已确认的输入框交互（问答 / Agent 图标组合、@ 固定最前、选知识库流程）。未改全局 .knowledge-page / .knowledge-shell .knowledge-page，未改 src/styles.css。未混入 11-27 八条样式建议，未加「定时任务」「技能广场」、思考步骤条、分享或点赞。禁止使用 Cursor Cloud Agent，改动在盒子本地完成。未合并、未发布 GitHub Pages、未操作云效、未 force push、未使用 --no-verify。
+
+命令与计数
+1. node --test src/kb/askComposer.test.mjs src/kb/askAiLayout.test.mjs src/kb/askAiV12.test.mjs
+   结果：既有模型清单 / 布局断言已改为符合 v1.2；新增 askAiV12.test.mjs 锁定无「限时折扣」、无 52px 空位列、两列结构、方向键循环 / Home / End / Enter 选中回焦、Escape 不改选择、鼠标悬停跟随活动项、点菜单外关闭。
+2. node --test src/kb/*.test.mjs
+   结果：tests 214 / suites 8 / pass 214 / fail 0 / skipped 0。
+   基线为 211 项，本次净增 3 项（askAiV12.test.mjs），既有测试中原先断言「限时折扣」和三列结构的用例已改写并全部通过。
+
+量取方法
+视口 1280×800，设备像素比 1，左侧主导航展开 228px。本机 Vite 预览（:5181）+ 系统 Chrome（playwright-core + /usr/bin/google-chrome）。文字用 Range / 文本节点 getBoundingClientRect()，图标用 SVG（@ 用字符墨水矩形），不用按钮盒子中线冒充。悬停截图由 Playwright 真实 hover 产生，未用加类伪造。量取写入 /workspace/kb-ask-ai-v1.2-20261130-evidence/measures.json。截图不入库。
+
+v1.2 §1.3 光学对齐（全部通过）
+
+1. 问答模式：模式文字、「问答模式」旁箭头、@、联网搜索、深度思考的图形/墨水垂直中线两两偏差 ≤1px。 —— 通过
+   - 中线：模式文字墨水 733.5，箭头 / @ / 联网搜索 / 深度思考均为 733；最大两两偏差 0.5px。
+
+2. 切到 Agent 模式：模式文字、「Agent 模式」旁箭头、@、技能、附件、图片、深度思考同样两两偏差 ≤1px。 —— 通过
+   - 中线：模式文字墨水 733.5，箭头与全部工具图形/墨水均为 733；最大两两偏差 0.5px。
+
+3. 上述中线与 32px 按钮盒子中线偏差 ≤1px（图形已在盒内居中，不再出现「盒齐、字比图标低约 8px」）。 —— 通过
+   - 按钮盒子中线 733；与图标/箭头偏差 0，与模式文字墨水偏差 0.5px。问答与 Agent 相同。
+
+4. 18px 左缘、间距 8/4、图标组合与切换逻辑均未回退。 —— 通过
+   - 模式文字左缘相对输入框内缘差值 0，composerInset=18。模式 padding 0 8px，文字与箭头 gap 4px，模式与第一枚图标间距 8px，图标之间 4px，按钮均为 32×32。
+   - 问答图标：选择知识库、联网搜索、深度思考。Agent 图标：选择知识库、技能、上传附件、上传图片、深度思考。
+
+v1.2 §2.6 模型菜单（全部通过）
+
+1. 菜单内看不到「限时折扣」或任何营销标签；DOM 中不再为无标签行预留 52px 列。行内只有名称列与 16px 对勾列。 —— 通过
+   - 七行均为 2 个子节点；对勾列宽 16px；仅选中行渲染 16×16 对勾；无 .ai-model-badge / em，文案中无「限时折扣」。
+
+2. 菜单宽 280px，右缘与触发器右缘重合（偏差 0），底边距触发器顶 8px（偏差 ≤1px）。 —— 通过
+   - width=280，rightDiff=0，gap=8。
+
+3. 七个模型名称与顺序与 2.2 完全一致；触发器只显示当前名称。 —— 通过
+   - DeepSeek-V4.1-Flash、DeepSeek-V4-Pro、DeepSeek-V4-Flash、Hy4-Flash、Hy4、Hy4-preview、Hy3。打开时触发器为 DeepSeek-V4.1-Flash。
+
+4. 未选中行悬停出现背景 #f4f6f9；已选中行保持 #e9f2ff / #1d4fad，右侧有对勾；未选中行没有对勾。 —— 通过
+   - 真实 hover「DeepSeek-V4-Pro」：背景 rgb(244, 246, 249)，字色 rgb(47, 51, 56)。已选中「DeepSeek-V4.1-Flash」保持 rgb(233, 242, 255) / rgb(29, 79, 173) 并对勾。
+
+5. 点击未选中行：菜单关闭，触发器文案变为该名称，再次打开时该行是唯一选中项。 —— 通过（单测覆盖点击 DeepSeek-V4-Flash；浏览器量取走键盘选中 Hy3 后再次打开，已选项为 Hy3）。
+
+6. 点击触发器打开，再点触发器或菜单外：菜单关闭，选择不变。 —— 通过
+   - 选中 Hy3 后再次打开并点击欢迎区，菜单关闭，触发器仍为 Hy3。
+
+7. Escape：菜单关闭，选择不变，焦点回到触发器。 —— 通过
+   - 打开后按 Home 再 Escape，选择仍为 Hy3，焦点在触发器，aria-expanded=false。
+
+8. 打开后可用方向键在 7 行间循环移动活动项；Home / End 到首行 / 末行；Enter 或 Space 选中活动项并关闭，触发器文案更新，焦点回到触发器。 —— 通过
+   - 打开后初始活动项为已选项；ArrowDown 两次活动项为 DeepSeek-V4-Flash，背景 #f4f6f9，焦点仍在触发器；End + Enter 后触发器为 Hy3，菜单关闭，焦点回到触发器。单测另覆盖循环、Home/End、Escape。
+
+9. 左侧模式与图标的交互、组合、光学对齐（第 1 节）均未被这次菜单改动破坏。 —— 通过
+   - 见 §1.3；主页与知识广场 .knowledge-page padding 仍为 14px 44px 70px。
+
+证据截图（/workspace/kb-ask-ai-v1.2-20261130-evidence/，不入库）
+01-qa-cluster-optical.png          问答模式左簇光学对齐（底栏裁切）
+01b-qa-page.png                    问答模式整页
+02-agent-cluster-optical.png       Agent 模式左簇光学对齐（底栏裁切）
+02b-agent-page.png                 Agent 模式整页
+03-model-menu-two-columns.png      模型菜单打开：两列、无「限时折扣」、宽 280、右缘对齐
+03b-model-menu-crop.png            模型菜单默认态裁切
+04-model-menu-unselected-hover.png 未选中行真实悬停整页
+04b-model-menu-hover-crop.png      未选中行悬停 #f4f6f9 裁切
+05-model-menu-keyboard-active.png  键盘活动项移动整页
+05b-model-menu-keyboard-crop.png   键盘活动项（DeepSeek-V4-Flash）裁切
+06-after-enter-hy3-focused.png     Enter 选中 Hy3 后触发器文案与焦点
+07-home-padding-regression.png     主页 padding 回归
+08-plaza-padding-regression.png    知识广场 padding 回归
+measures.json                      量取与逐条对照原始数据
+capture.mjs                        本次量取脚本

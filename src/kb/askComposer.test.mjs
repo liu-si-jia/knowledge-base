@@ -74,7 +74,17 @@ test('技能批次可循环切换，模型列表与提示词优化使用模拟�
   assert.equal(nextSkillBatch(1), 0);
   assert.equal(DEFAULT_ASK_MODEL_ID, 'deepseek-v4.1-flash');
   assert.equal(ASK_MODELS[0].name, 'DeepSeek-V4.1-Flash');
-  assert.equal(ASK_MODELS.some((item) => item.badge === '限时折扣'), true);
+  assert.deepEqual(ASK_MODELS.map((item) => item.name), [
+    'DeepSeek-V4.1-Flash',
+    'DeepSeek-V4-Pro',
+    'DeepSeek-V4-Flash',
+    'Hy4-Flash',
+    'Hy4',
+    'Hy4-preview',
+    'Hy3',
+  ]);
+  assert.equal(ASK_MODELS.every((item) => !item.badge), true);
+  assert.equal(JSON.stringify(ASK_MODELS).includes('限时折扣'), false);
   assert.equal(optimizePrompt('报销怎么走'), '请基于当前可见知识，围绕以下问题给出结构化回答，先列出要点和依据，再给出可执行建议：\n报销怎么走');
   assert.equal(optimizePrompt('  '), '');
   assert.equal(formatRecordTime(6), '0:06');

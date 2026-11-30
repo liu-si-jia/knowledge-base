@@ -36,19 +36,25 @@ test('问AI页样式令牌与18px左缘写入 askAi.css，且不改全局 knowle
   assert.equal(styles.includes('--ai-content-max'), false);
 });
 
-test('模型菜单模板拆成名称、标签、对勾三列，限时折扣不再包在名称里', () => {
+test('模型菜单模板改为名称+对勾两列，不再包含限时折扣或52px标签列', () => {
   assert.match(askPage, /className="ai-model-name"/);
-  assert.match(askPage, /className="ai-model-badge"/);
   assert.match(askPage, /className="ai-model-check"/);
-  assert.equal(/item\.badge && <em>\{item\.badge\}<\/em>/.test(askPage), false);
+  assert.equal(askPage.includes('ai-model-badge'), false);
+  assert.equal(askPage.includes('限时折扣'), false);
+  assert.equal(askPage.includes('item.badge'), false);
   const menu = askPage.slice(askPage.indexOf('function ModelMenu'), askPage.indexOf('function AIComposer'));
   assert.match(menu, /<span className="ai-model-name">\{item\.name\}<\/span>/);
-  assert.match(menu, /item\.badge \? <em className="ai-model-badge">\{item\.badge\}<\/em> : <span className="ai-model-badge"/);
-  assert.match(menu, /<span className="ai-model-check"[^>]*>\{item\.id === modelId \? '✓' : ''\}<\/span>/);
+  assert.match(menu, /<span className="ai-model-check"/);
+  assert.match(menu, /selected \? <Check size=\{16\} weight="bold" \/> : null/);
   assert.match(css, /\.ai-model-menu\s*\{[^}]*width:\s*280px/);
   assert.match(css, /\.ai-model-name\{flex:1;min-width:0/);
-  assert.match(css, /\.ai-model-badge\{flex:0 0 52px;width:52px/);
   assert.match(css, /\.ai-model-check\{flex:0 0 16px;width:16px/);
+  assert.equal(css.includes('ai-model-badge'), false);
+  assert.equal(css.includes('flex:0 0 52px'), false);
+  assert.equal(css.includes('限时折扣'), false);
+  assert.match(css, /\.ai-composer-tools \.ai-hover-anchor > button\{[^}]*display:flex;align-items:center;justify-content:center/);
+  assert.match(css, /\.ai-tool-at\{display:flex;align-items:center;justify-content:center;width:16px;height:16px/);
+  assert.match(css, /button\.is-active,\.ai-model-menu button:hover\{background:#f4f6f9/);
 });
 
 function installBrowser() {
@@ -104,7 +110,7 @@ async function boot(dom) {
   return dom.window.AskAiLayoutHarness;
 }
 
-test('打开模型菜单时每一行都是名称、52px标签位、对勾三列', async () => {
+test('打开模型菜单时每一行都是名称与16px对勾两列，没有限时折扣或52px空位', async () => {
   const dom = installBrowser();
   const api = { ...await boot(dom), dom };
   const { window } = dom;
@@ -120,20 +126,30 @@ test('打开模型菜单时每一行都是名称、52px标签位、对勾三列'
   const menu = window.document.querySelector('.ai-model-menu[role="listbox"]');
   assert.ok(menu);
   const rows = [...menu.querySelectorAll('button[role="option"]')];
-  assert.ok(rows.length >= 4);
+  assert.equal(rows.length, 7);
+  assert.deepEqual(rows.map((row) => row.querySelector('.ai-model-name').textContent.trim()), [
+    'DeepSeek-V4.1-Flash',
+    'DeepSeek-V4-Pro',
+    'DeepSeek-V4-Flash',
+    'Hy4-Flash',
+    'Hy4',
+    'Hy4-preview',
+    'Hy3',
+  ]);
   for (const row of rows) {
     const kids = [...row.children];
-    assert.equal(kids.length, 3);
+    assert.equal(kids.length, 2);
     assert.equal(kids[0].classList.contains('ai-model-name'), true);
     assert.ok(kids[0].textContent.trim().length > 0);
     assert.equal(kids[0].querySelector('em, .ai-model-badge'), null);
-    assert.equal(kids[1].classList.contains('ai-model-badge'), true);
-    assert.equal(kids[2].classList.contains('ai-model-check'), true);
+    assert.equal(kids[1].classList.contains('ai-model-check'), true);
   }
-  const badged = rows.filter((row) => row.querySelector('em.ai-model-badge')?.textContent.includes('限时折扣'));
-  const plain = rows.filter((row) => !row.querySelector('em.ai-model-badge'));
-  assert.ok(badged.length >= 1);
-  assert.ok(plain.length >= 1);
-  assert.ok(plain.every((row) => row.querySelector('.ai-model-badge') && !row.querySelector('.ai-model-badge').textContent.trim()));
+  assert.equal(menu.textContent.includes('限时折扣'), false);
+  assert.equal(menu.querySelector('.ai-model-badge, em'), null);
+  const selected = rows.filter((row) => row.getAttribute('aria-selected') === 'true');
+  assert.equal(selected.length, 1);
+  assert.ok(selected[0].querySelector('.ai-model-check svg, .ai-model-check [data-icon]'));
+  const plain = rows.filter((row) => row.getAttribute('aria-selected') !== 'true');
+  assert.ok(plain.every((row) => !row.querySelector('.ai-model-check svg')));
   await api.act(async () => root.unmount());
 });
