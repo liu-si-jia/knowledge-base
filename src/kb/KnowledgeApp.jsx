@@ -31,6 +31,7 @@ import { homeEntries, recentVisits, visitContent, toggleNodePin, isContentPinned
 import OverlayNotice from './OverlayNotice.jsx';
 import { ONLYOFFICE_OVERLAY_KEY } from './sessionOverlay.js';
 import AskPage from './AskPage.jsx';
+import { scrollDocumentAiToLatestTurn } from './documentAiScroll.js';
 import { ASK_DISCLAIMER, mockAnswer, rewriteSuggestion } from './askAiAnswers.js';
 import './refinements.css';
 import { useLocationDialog } from './LocationPicker.jsx';
@@ -379,8 +380,7 @@ function SpaceAiDrawer({ state, userId, space, targetId, onOpen, onClose,open=tr
   useLayoutEffect(()=>{
     const root=conversationRef.current;
     if(!root||!messages.length)return;
-    const last=root.querySelector('.answer-block:last-of-type')||root.querySelector('.question-bubble:last-of-type');
-    last?.scrollIntoView({block:'start',inline:'nearest',behavior:'auto'});
+    scrollDocumentAiToLatestTurn(root);
   },[messages]);
   const scope=current=>{
     const target=targetId?current.nodes.find(node=>node.id===targetId):null;
@@ -473,7 +473,7 @@ function DocumentPage({ navigationGuard, state, update, userId, nodeId, startEdi
   const bodyElement=useRef(null);
   const [messages, setMessages] = useState([]);
   const conversationRef=useRef(null);
-  useLayoutEffect(()=>{const root=conversationRef.current;if(!root||!messages.length)return;const last=root.querySelector('.answer-block:last-of-type')||root.querySelector('.question-bubble:last-of-type');last?.scrollIntoView({block:'start',inline:'nearest',behavior:'auto'});},[messages]);
+  useLayoutEffect(()=>{const root=conversationRef.current;if(!root||!messages.length)return;scrollDocumentAiToLatestTurn(root);},[messages]);
   const [toolbarCollapsed, setToolbarCollapsed] = useState(false);
   useEffect(()=>{
     const record=()=>{if(document.visibilityState!=='visible')return;try{const latest=loadState(),current=latest.nodes.find(n=>n.id===nodeId);if(latest.viewAs===userId&&contentRights(latest,current,userId).view)update(s=>visitContent(s,nodeId,userId));}catch{/* Reading remains available if recording a visit fails. */}};
