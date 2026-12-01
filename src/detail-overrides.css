@@ -278,12 +278,12 @@ body .knowledge-detail-ai-drawer.document-ai-panel {
 .document-ai-resize-handle::after { content: ''; position: absolute; top: 0; bottom: 0; left: 4px; width: 2px; background: #4c86ed; opacity: 0; transition: opacity .15s ease; }
 .document-ai-resize-handle:hover::after,
 .document-ai-resize-handle:active::after { opacity: 1; }
-.document-ai-conversation-scroll { padding: 16px 14px 178px; }
+.document-ai-conversation-scroll { padding: 16px 14px 200px; }
 .document-ai-conversation-scroll .conversation-body { width: 100%; }
 .document-ai-conversation-scroll .document-ai-overview { margin-bottom: 18px; }
 .document-ai-conversation-scroll .question-bubble { max-width: 88%; margin-bottom: 12px; font-size: 13px; }
 .document-ai-conversation-scroll .answer-block { padding: 12px 4px; }
-.document-ai-conversation-scroll .answer-block > p { font-size: 13px; line-height: 1.7; }
+.document-ai-conversation-scroll .answer-block > p { font-size: 13px; line-height: 1.7; white-space: pre-wrap; }
 .document-ai-empty { min-height: 180px; color: #8b8f96; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
 .document-ai-empty svg { color: #7792d8; }
 .document-ai-empty strong { margin-top: 12px; color: #535861; font-size: 14px; }

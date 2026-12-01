@@ -5,7 +5,7 @@ export const QA_MODE = 'qa';
 export const AGENT_MODE = 'agent';
 export const QA_MODE_HINT = '基于知识库搜索，优先保证回答速度';
 export const AGENT_MODE_HINT = 'Agent 可自主规划与执行复杂任务';
-export const OPTIMIZE_PROMPT_HINT = '点我帮你优化提示词';
+export const OPTIMIZE_PROMPT_HINT = '优化提问';
 export const ASK_TOOL_LABELS = {
   knowledge: '选择知识库',
   webSearch: '联网搜索',
@@ -164,11 +164,29 @@ export function modelById(id) {
   return ASK_MODELS.find((item) => item.id === id) || ASK_MODELS[0];
 }
 
+const OLD_OPTIMIZE_PREFIX = '请基于当前可见知识，围绕以下问题给出结构化回答';
+
 export function optimizePrompt(text) {
-  const source = String(text || '').trim();
+  let source = String(text || '').trim();
   if (!source) return '';
-  if (source.startsWith('请基于当前可见知识，围绕以下问题给出结构化回答')) return source;
-  return `请基于当前可见知识，围绕以下问题给出结构化回答，先列出要点和依据，再给出可执行建议：\n${source}`;
+  if (source.startsWith(OLD_OPTIMIZE_PREFIX)) {
+    const lines = source.split(/\n/).map((item) => item.trim()).filter(Boolean);
+    const last = lines[lines.length - 1] || '';
+    if (last && !last.startsWith(OLD_OPTIMIZE_PREFIX)) source = last;
+    else {
+      const index = source.lastIndexOf('：');
+      source = index >= 0 ? source.slice(index + 1).trim() : source.replace(OLD_OPTIMIZE_PREFIX, '').trim();
+    }
+  }
+  const cleaned = source.replace(/\s+/g, ' ').replace(/[，,。.\s]+$/g, (tail) => (/[？?]/.test(tail) ? '？' : '')).trim();
+  if (!cleaned) return '';
+  if (/[？?]$/.test(cleaned)) return cleaned.replace(/[?]$/, '？');
+  if (cleaned.length >= 16 && /请按|请说明|并列出|依据/.test(cleaned)) return cleaned;
+  const base = cleaned.replace(/[？?。.\s]+$/g, '');
+  if (/哪些|怎么|怎样|如何|能不能|能否|是否|吗|什么|为何|为什么|哪/.test(base)) {
+    return `${base}？请按当前可见知识说明，并列出依据。`;
+  }
+  return `${base}。请按当前可见知识说明，并列出依据。`;
 }
 
 export function formatRecordTime(seconds) {
@@ -202,15 +220,37 @@ export function attachmentsAfterModeChange(mode, attachments) {
   return mode === QA_MODE ? [] : attachments;
 }
 
-export function formatConversationTime(value, now = Date.now()) {
-  const date = new Date(value || now);
-  return new Intl.DateTimeFormat('zh-CN', {
+function shanghaiParts(date) {
+  const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: 'Asia/Shanghai',
+    year: 'numeric',
     month: 'numeric',
     day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
-  }).format(date);
+    hourCycle: 'h23',
+  }).formatToParts(date);
+  const get = (type) => parts.find((part) => part.type === type)?.value || '';
+  let hour = String(get('hour')).padStart(2, '0');
+  if (hour === '24') hour = '00';
+  return {
+    year: Number(get('year')),
+    month: Number(get('month')),
+    day: Number(get('day')),
+    hour,
+    minute: String(get('minute')).padStart(2, '0'),
+  };
+}
+
+export function formatConversationTime(value, now = Date.now()) {
+  const date = new Date(value || now);
+  const current = new Date(now);
+  const a = shanghaiParts(date);
+  const b = shanghaiParts(current);
+  const hm = `${a.hour}:${a.minute}`;
+  if (a.year === b.year && a.month === b.month && a.day === b.day) return `今天 ${hm}`;
+  if (a.year === b.year) return `${a.month}月${a.day}日 ${hm}`;
+  return `${a.year}年${a.month}月${a.day}日 ${hm}`;
 }
 
 export function isImageAttachment(file) {

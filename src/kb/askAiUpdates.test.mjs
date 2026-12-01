@@ -132,7 +132,8 @@ test.describe('问AI八项展示与交互', { timeout: 180000 }, () => {
     await click(api, byText(ask, '换一换'));
     assert.match(askText(document), /个人知识库里有哪些文件？/);
     assert.match(askText(document), /知识库怎么授权给同事/);
-    assert.equal(askText(document).includes('报销需要哪些材料？'), false);
+    assert.equal((document.querySelector('.ai-welcome')?.textContent || '').includes('报销需要哪些材料？'), false);
+    assert.match(document.querySelector('[aria-label="历史对话"]')?.textContent || '', /报销需要哪些材料？/);
     const intro = readFileSync(new URL('../../public/product-introduction.html', import.meta.url), 'utf8');
     assert.equal(intro.includes('企业知识工作台'), false);
     assert.equal(intro.includes('提问、调用技能，或让 AI 直接完成一项工作。'), false);
@@ -164,14 +165,14 @@ test.describe('问AI八项展示与交互', { timeout: 180000 }, () => {
     await type(api, panel.querySelector('[aria-label="搜索历史对话"]'), '没有这句问法xyz');
     assert.match(panel.textContent, /没有找到相关对话/);
     await click(api, panel.querySelector('[aria-label="清空搜索"]'));
-    await click(api, panel.querySelector('[aria-label="更多操作 报销需要哪些材料"]'));
+    await click(api, panel.querySelector('[aria-label="更多操作 报销需要哪些材料？"]'));
     await click(api, [...panel.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent.includes('编辑名称')));
     const input = panel.querySelector('[aria-label="编辑对话名称"]');
     await type(api, input, '报销材料清单（已更名）');
     await api.act(async () => { input.closest('form').requestSubmit(); });
     const renamed = document.querySelector('[aria-label="历史对话"]');
     assert.match(renamed.textContent, /报销材料清单（已更名）/);
-    await click(api, [...renamed.querySelectorAll('.ai-history-item-open')].find((button) => button.textContent === '个人知识库里有哪些文件'));
+    await click(api, [...renamed.querySelectorAll('.ai-history-item-open')].find((button) => button.textContent === '个人知识库里有哪些文件？'));
     assert.match(document.querySelector('.ai-thread')?.textContent || '', /个人知识库里有哪些文件/);
     assert.ok(document.querySelector('.ai-thread-heading'));
     assert.ok(document.querySelector('[aria-label="会话抽屉"]'));
@@ -180,9 +181,9 @@ test.describe('问AI八项展示与交互', { timeout: 180000 }, () => {
     await click(api, document.querySelector('[aria-label="展开历史记录"]'));
     const again = document.querySelector('[aria-label="历史对话"]');
     assert.ok(again);
-    await click(api, again.querySelector('[aria-label="更多操作 本周待办事项有哪些"]'));
+    await click(api, again.querySelector('[aria-label="更多操作 本周待办事项有哪些？"]'));
     await click(api, [...again.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent.includes('删除对话')));
-    const dialog = document.querySelector('[role="dialog"][aria-label="删除对话「本周待办事项有哪些」？"]');
+    const dialog = document.querySelector('[role="dialog"][aria-label="要删除对话「本周待办事项有哪些？」吗？"]');
     assert.ok(dialog);
     assert.equal(dialog.querySelector('p')?.textContent, '这条对话将从历史中移除。');
     await click(api, [...dialog.querySelectorAll('button')].find((button) => button.textContent.trim() === '删除'));
@@ -331,7 +332,7 @@ test.describe('问AI八项展示与交互', { timeout: 180000 }, () => {
     assert.equal(textarea.value, '/');
   });
 
-  test('录音条、优化提示词和模型选择使用模拟交互', async () => {
+  test('录音条、优化提问和模型选择使用模拟交互', async () => {
     const document = await mount('#/ask');
     await click(api, document.querySelector('[aria-label="开始语音输入"]'));
     const bar = document.querySelector('.ai-recording-bar');
@@ -346,15 +347,19 @@ test.describe('问AI八项展示与交互', { timeout: 180000 }, () => {
     await click(api, document.querySelector('[aria-label="取消录音"]'));
     assert.equal(document.querySelector('.ai-recording-bar'), null);
     const textarea = document.querySelector('.ai-composer textarea');
-    assert.equal(document.querySelector('[aria-label="点我帮你优化提示词"]'), null);
+    assert.equal(document.querySelector('[aria-label="优化提问"]'), null);
     await type(api, textarea, '报销怎么走');
-    const optimize = document.querySelector('[aria-label="点我帮你优化提示词"]');
+    const optimize = document.querySelector('[aria-label="优化提问"]');
     assert.ok(optimize);
-    assert.equal(optimize.getAttribute('title'), '点我帮你优化提示词');
+    assert.equal(optimize.getAttribute('title'), '优化提问');
     await click(api, optimize);
     assert.ok(document.querySelector('.ai-optimize.is-loading, .ai-optimize-spinner'));
     await api.act(async () => { await new Promise((resolve) => setTimeout(resolve, 900)); });
-    assert.match(document.querySelector('.ai-composer textarea')?.value || '', /结构化回答[\s\S]*报销怎么走/);
+    assert.equal(document.querySelector('.ai-composer textarea')?.value, '报销怎么走？请按当前可见知识说明，并列出依据。');
+    assert.ok(document.querySelector('.ai-restore-prompt'));
+    await click(api, document.querySelector('.ai-restore-prompt'));
+    assert.equal(document.querySelector('.ai-composer textarea')?.value, '报销怎么走');
+    assert.equal(document.querySelector('.ai-restore-prompt'), null);
     await click(api, document.querySelector('[aria-label="选择模型"]'));
     const models = document.querySelector('[aria-label="选择模型"][role="listbox"], [role="listbox"][aria-label="选择模型"]');
     assert.ok(models);

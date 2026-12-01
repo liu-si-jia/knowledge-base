@@ -15,16 +15,13 @@ import {
   beginRegenerateMessage,
   buildGeneratedTurn,
   canSubmitConfirm,
-  cancelAddOption,
-  commitAddOption,
+  changeConfirmName,
   confirmFollowupText,
   copyAnswerText,
   createConfirmState,
   finalizeGeneratedMessage,
-  optionsForQuestion,
   selectConfirmOption,
   shouldShowConfirmCard,
-  startAddOption,
   submitConfirm,
 } from './askAiFollowups.js';
 
@@ -46,28 +43,31 @@ test('演示文案或历史标题即可出确认卡片，不再依赖技能', ()
   assert.equal(shouldShowConfirmCard({ question: '竞品分析需要关注哪些维度？' }), false);
 });
 
-test('确认卡片走通未选禁用、单选、添加取消与确认、提交续写', () => {
+test('确认卡片走通未选禁用、选填名称与完整框架', () => {
   let confirm = createConfirmState();
   assert.equal(canSubmitConfirm(confirm), false);
-  confirm = selectConfirmOption(confirm, 'q1', 'q1-c');
+  confirm = selectConfirmOption(confirm, 'q1', 'q1-a');
   assert.equal(canSubmitConfirm(confirm), false);
-  confirm = startAddOption(confirm, 'q2');
-  confirm = cancelAddOption({ ...confirm, draft: '会被丢掉' });
-  assert.equal(confirm.addingQuestionId, '');
-  assert.equal((confirm.extras.q2 || []).length, 0);
-  assert.equal(confirm.answers.q2, '');
-  confirm = startAddOption(confirm, 'q2');
-  confirm = commitAddOption({ ...confirm, draft: '华东市场' }, 'q2', '华东市场');
-  const added = optionsForQuestion({ id: 'q2', options: [] }, confirm).find((item) => item.label.includes('华东市场'));
-  // optionsForQuestion needs full question; use confirm extras directly
-  assert.equal(confirm.extras.q2[0].label, 'F. 华东市场');
-  assert.equal(confirm.answers.q2, confirm.extras.q2[0].id);
+  confirm = changeConfirmName(confirm, 'q1', '知引');
+  confirm = selectConfirmOption(confirm, 'q2', 'q2-a');
   assert.equal(canSubmitConfirm(confirm), true);
   confirm = submitConfirm(confirm);
   assert.equal(confirm.submitted, true);
-  assert.match(confirm.followup, /已收到你的确认：分析对象是某个地区\/市场的竞争格局，用途是华东市场/);
+  assert.match(confirm.followup, /已收到你的确认：分析对象是我自己的产品\/方案，名称是「知引」，用途是做决策。/);
+  assert.match(confirm.followup, /下面是一份可以继续细化的分析框架：/);
+  assert.match(confirm.followup, /1\. 分析范围：/);
+  assert.match(confirm.followup, /2\. 对比维度：/);
+  assert.match(confirm.followup, /3\. 资料收集：/);
+  assert.match(confirm.followup, /4\. 结论与建议：/);
+  assert.match(confirm.followup, /你可以直接指出要先补哪一块/);
+  assert.equal(confirm.followup.includes('下面先给出一个可继续细化的分析框架。'), false);
   assert.equal(confirmFollowupText(confirm), confirm.followup);
   assert.equal(canSubmitConfirm(confirm), false);
+  let unnamed = selectConfirmOption(createConfirmState(), 'q1', 'q1-c');
+  unnamed = selectConfirmOption(unnamed, 'q2', 'q2-e');
+  unnamed = submitConfirm(unnamed);
+  assert.match(unnamed.followup, /分析对象是某个地区\/市场的竞争格局，用途是先全面看看。/);
+  assert.equal(unnamed.followup.includes('名称是'), false);
 });
 
 test('重新回答会清掉确认选择和续写，复制文本包含已选选项', () => {
@@ -105,6 +105,8 @@ test('普通回复重新生成会在原答案上加上（重新生成）标记',
   const pending = beginRegenerateMessage(message);
   const done = finalizeGeneratedMessage(pending);
   assert.match(done.answer.text, /（重新生成）/);
+  assert.equal(done.answer.text.startsWith('模拟回答：'), false);
+  assert.match(done.answer.text, /^差旅报销需要发票。/);
   assert.equal(done.confirm, null);
 });
 
@@ -112,28 +114,28 @@ test('5.5 预置会话覆盖五类及两种组合，且只有竞品分析演示�
   const items = createSeedHistory(now);
   const byTitle = Object.fromEntries(items.map((item) => [item.title, item]));
   assert.equal(REQUIRED_SEED_TITLES.every((title) => byTitle[title]), true);
-  const reimburse = byTitle['报销需要哪些材料'].messages[0];
+  const reimburse = byTitle['报销需要哪些材料？'].messages[0];
   assert.equal(reimburse.skills.length, 0);
   assert.equal(reimburse.knowledge.length, 0);
   assert.equal((reimburse.attachments || []).length, 0);
   assert.equal(reimburse.confirm, null);
-  const personal = byTitle['个人知识库里有哪些文件'].messages[0];
+  const personal = byTitle['个人知识库里有哪些文件？'].messages[0];
   assert.deepEqual(personal.knowledge.map((item) => item.name), [PERSONAL_LIBRARY.name]);
-  const compete = byTitle['帮我做竞品分析'].messages[0];
+  const compete = byTitle['帮我用竞品分析的方式分析一下'].messages[0];
   assert.deepEqual(compete.skills || [], []);
   assert.equal(compete.question, CONFIRM_DEMO_QUESTION);
   assert.equal(compete.confirm.submitted, false);
   assert.equal(shouldShowConfirmCard(compete), true);
-  const invoice = byTitle['看看这张发票'].messages[0];
+  const invoice = byTitle['看看这张图里的发票能不能报'].messages[0];
   assert.equal(invoice.attachments[0].name, PRESET_IMAGE.name);
   assert.equal(invoice.attachments[0].kind, 'image');
   const file = byTitle['先看这份材料'].messages[0];
   assert.equal(file.attachments[0].name, PRESET_FILE.name);
   assert.equal(file.attachments[0].sizeLabel, '1.2 MB');
-  const comboShot = byTitle['结合库和截图看看'].messages[0];
+  const comboShot = byTitle['结合知识库和这张图，帮我看看授权说明'].messages[0];
   assert.equal(comboShot.knowledge[0].name, '产品手册库');
   assert.equal(comboShot.attachments[0].kind, 'image');
-  const comboSkill = byTitle['按库里的材料做分析'].messages[0];
+  const comboSkill = byTitle['按这个库里的材料做分析'].messages[0];
   assert.deepEqual(comboSkill.skills || [], []);
   assert.equal(comboSkill.knowledge[0].name, '产品手册库');
   assert.equal(comboSkill.confirm, null);

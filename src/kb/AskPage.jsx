@@ -5,7 +5,8 @@ import {
   Paperclip, PencilSimple, Plus, Robot, Sparkle, Square, Users, X,
 } from '@phosphor-icons/react';
 import { can, nodeRole, visibleSpaces } from './store.js';
-import { createSeedHistory, renameHistory, upsertHistory } from './askHistory.js';
+import { ASK_DISCLAIMER } from './askAiAnswers.js';
+import { createSeedHistory, loadAskSessions, renameHistory, saveAskSessions, upsertHistory } from './askHistory.js';
 import {
   AGENT_MODE, AGENT_MODE_HINT, ASK_MODELS, ASK_PROMPT_BATCHES, ASK_TOOL_LABELS, DEFAULT_ASK_MODEL_ID,
   OPTIMIZE_PROMPT_DELAY_MS, OPTIMIZE_PROMPT_HINT, QA_MODE, QA_MODE_HINT, RECORDING_TRANSCRIPT,
@@ -16,9 +17,9 @@ import {
 import {
   AGENT_MODE_PLACEHOLDER, ASK_COPIED_MS, CONFIRM_HEAD, CONFIRM_QUESTIONS, CONFIRM_TITLE,
   PRESET_FILE, PRESET_IMAGE, QA_MODE_PLACEHOLDER, askGenerateDelay, attachmentPreview,
-  beginRegenerateMessage, buildGeneratedTurn, canSubmitConfirm, cancelAddOption, changeAddDraft,
-  commitAddOption, copyAnswerText, finalizeGeneratedMessage, optionsForQuestion, selectConfirmOption,
-  snapshotAttachments, startAddOption, submitConfirm, toggleConfirmExpanded,
+  beginRegenerateMessage, buildGeneratedTurn, canSubmitConfirm, changeConfirmName,
+  copyAnswerText, finalizeGeneratedMessage, optionAllowsName, optionsForQuestion, selectConfirmOption,
+  snapshotAttachments, submitConfirm, toggleConfirmExpanded,
   userMessageHasBlocks,
 } from './askAiFollowups.js';
 import AskHistoryPanel from './AskHistoryPanel.jsx';
@@ -41,8 +42,16 @@ const PROMPT_ICONS = {
 
 export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllowed }) {
   const spaces = visibleSpaces(state, userId);
+  const initialSession = useRef(null);
+  if (initialSession.current === null) {
+    initialSession.current = loadAskSessions() || { history: createSeedHistory(), activeId: '', promptBatch: 0 };
+  }
   const [message, setMessage] = useState('');
-  const [messages, setMessages] = useState([]);
+  const [messages, setMessages] = useState(() => {
+    const saved = initialSession.current;
+    const current = saved.history.find((item) => item.id === saved.activeId);
+    return current?.messages ? current.messages.map((item) => ({ ...item })) : [];
+  });
   const [knowledge, setKnowledge] = useState([]);
   const availableKnowledge = spaces.map((space) => space.id).join('|');
   useEffect(() => {
@@ -56,14 +65,17 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
   const [picker, setPicker] = useState('');
   const [mode, setMode] = useState(QA_MODE);
   const [modelId, setModelId] = useState(DEFAULT_ASK_MODEL_ID);
-  const [promptBatch, setPromptBatch] = useState(0);
+  const [promptBatch, setPromptBatch] = useState(() => initialSession.current.promptBatch || 0);
   const composerInputRef = useRef(null);
   const pendingComposerFocus = useRef(false);
   const [drawerOpen, setDrawerOpen] = useState(true);
   const [focusHistory, setFocusHistory] = useState(0);
   const [optimizing, setOptimizing] = useState(false);
-  const [history, setHistory] = useState(() => createSeedHistory());
-  const [activeId, setActiveId] = useState('');
+  const [optimizeBase, setOptimizeBase] = useState('');
+  const [optimizeResult, setOptimizeResult] = useState('');
+  const optimizeRef = useRef({ base: '', result: '' });
+  const [history, setHistory] = useState(() => initialSession.current.history);
+  const [activeId, setActiveId] = useState(() => initialSession.current.activeId || '');
   const [notice, setNotice] = useState('');
   const [copiedId, setCopiedId] = useState('');
   const pool = knowledgePoolFromSelection(state, userId, knowledge);
@@ -79,11 +91,20 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
   useLayoutEffect(() => {
     const thread = threadRef.current;
     if (!thread || !messages.length) return undefined;
-    const target = thread.querySelector('.ai-confirm-followup, .ai-confirm-submit, .ai-answer-card:last-of-type');
-    if (target?.scrollIntoView) target.scrollIntoView({ block: 'end', inline: 'nearest', behavior: 'auto' });
+    const lastTurn = messages[messages.length - 1];
+    if (lastTurn?.confirm && !lastTurn.confirm.submitted) {
+      thread.scrollTop = 0;
+      return undefined;
+    }
+    const target = thread.querySelector('.ai-confirm-followup') || thread.querySelector('.ai-turn:last-of-type');
+    if (target?.scrollIntoView) target.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'auto' });
     else thread.scrollTop = thread.scrollHeight;
     return undefined;
   }, [threadScrollKey]);
+
+  useEffect(() => {
+    saveAskSessions({ history, activeId, promptBatch });
+  }, [history, activeId, promptBatch]);
 
   useEffect(() => {
     if (recording !== 'recording') return undefined;
@@ -119,18 +140,26 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
     generateTimers.current.push(timer);
   };
 
-  const startNew = () => {
-    setMessages([]);
+  const resetComposerDraft = () => {
     setMessage('');
-    setActiveId('');
     setPicker('');
+    setKnowledge([]);
+    setOptimizing(false);
+    setOptimizeBase('');
+    setOptimizeResult('');
+    optimizeRef.current = { base: '', result: '' };
     setAttachments((current) => {
       current.forEach((item) => { if (item.preview && item.preview.startsWith('blob:')) URL.revokeObjectURL(item.preview); });
       return [];
     });
     setRecording('idle');
     setRecordSeconds(0);
-    setOptimizing(false);
+  };
+
+  const startNew = () => {
+    setMessages([]);
+    setActiveId('');
+    resetComposerDraft();
   };
 
   const submit = (given) => {
@@ -207,13 +236,7 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
   const openHistory = (item) => {
     setActiveId(item.id);
     setMessages(item.messages || []);
-    setMessage('');
-    setPicker('');
-    setAttachments((current) => {
-      current.forEach((entry) => { if (entry.preview && entry.preview.startsWith('blob:')) URL.revokeObjectURL(entry.preview); });
-      return [];
-    });
-    setRecording('idle');
+    resetComposerDraft();
     setDrawerOpen(true);
   };
 
@@ -302,10 +325,25 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
     if (!message.trim() || optimizing) return;
     setOptimizing(true);
     window.setTimeout(() => {
-      setMessage((current) => optimizePrompt(current));
+      setMessage((current) => {
+        const rec = optimizeRef.current;
+        const nextBase = (!rec.base || (current !== rec.base && current !== rec.result)) ? current : rec.base;
+        const next = optimizePrompt(current);
+        rec.base = nextBase;
+        rec.result = next;
+        setOptimizeBase(nextBase);
+        setOptimizeResult(next);
+        return next;
+      });
       setOptimizing(false);
     }, OPTIMIZE_PROMPT_DELAY_MS);
   };
+  const restoreOriginalPrompt = () => {
+    const base = optimizeRef.current.base || optimizeBase;
+    if (!base) return;
+    setMessage(base);
+  };
+  const showRestorePrompt = !!(optimizeBase && message !== optimizeBase);
   const openHistoryDrawer = () => {
     setDrawerOpen(true);
     setFocusHistory((value) => value + 1);
@@ -356,7 +394,7 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
           )}
           {!!messages.length && (
             <div className="ai-thread-heading">
-              <h1>{activeConversation?.title || messages[0]?.question || '会话'}</h1>
+              <h1 title={activeConversation?.title || messages[0]?.question || '会话'}>{activeConversation?.title || messages[0]?.question || '会话'}</h1>
               <time>{formatConversationTime(activeConversation?.updatedAt || Date.now())}</time>
             </div>
           )}
@@ -434,8 +472,10 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
           setModelId={setModelId}
           optimizing={optimizing}
           runOptimize={runOptimize}
+          showRestorePrompt={showRestorePrompt}
+          restoreOriginalPrompt={restoreOriginalPrompt}
         />
-        <p className="knowledge-ai-disclaimer">回答基于当前身份可见的知识生成；重要内容请核实来源。</p>
+        <p className="knowledge-ai-disclaimer">{ASK_DISCLAIMER}</p>
         {notice && <div className="knowledge-product-toast" role="status">{notice}<button type="button" onClick={() => setNotice('')}>知道了</button></div>}
       </div>
     </section>
@@ -529,7 +569,9 @@ function ThreadTurn({ item, state, userId, onOpen, answerAllowed, copied, onCopy
           <div>
             <strong>知识库助手</strong>
             <small>
-              {item.knowledge?.length ? `已引用 ${item.knowledge.map((entry) => knowledgeLabel(state, entry)).join('、')}` : '已检索全部可见知识'}
+              {item.knowledge?.length
+                ? `已引用 ${item.knowledge.map((entry) => knowledgeLabel(state, entry)).join('、')}`
+                : (item.answer?.note || '已检索全部可见知识')}
               {item.webSearch ? ' · 已开启联网搜索' : ''}
               {item.deepThink ? ' · 已开启深度思考' : ''}
             </small>
@@ -627,34 +669,15 @@ function ConfirmCard({ confirm, hint, onChange }) {
                       </button>
                     );
                   })}
-                  {!readonly && confirm.addingQuestionId !== question.id && (
-                    <button type="button" className="ai-confirm-add" onClick={() => onChange(startAddOption(confirm, question.id))}>
-                      <Plus size={14} />添加选项
-                    </button>
-                  )}
                 </div>
-                {!readonly && confirm.addingQuestionId === question.id && (
-                  <div className="ai-confirm-input">
-                    <i className="ai-confirm-dot" aria-hidden="true" />
+                {!readonly && optionAllowsName(confirm.answers[question.id]) && (
+                  <div className="ai-confirm-name">
                     <input
-                      value={confirm.draft}
-                      placeholder="请输入"
-                      aria-label="请输入"
-                      autoFocus
-                      onChange={(event) => onChange(changeAddDraft(confirm, event.target.value))}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter') {
-                          event.preventDefault();
-                          onChange(commitAddOption(confirm, question.id, confirm.draft));
-                        }
-                        if (event.key === 'Escape') {
-                          event.preventDefault();
-                          onChange(cancelAddOption(confirm));
-                        }
-                      }}
+                      value={confirm.names?.[question.id] || ''}
+                      placeholder="请输入名称（选填）"
+                      aria-label="请输入名称（选填）"
+                      onChange={(event) => onChange(changeConfirmName(confirm, question.id, event.target.value))}
                     />
-                    <button type="button" aria-label="取消" onClick={() => onChange(cancelAddOption(confirm))}><X size={16} /></button>
-                    <button type="button" aria-label="确认" disabled={!confirm.draft.trim()} onClick={() => onChange(commitAddOption(confirm, question.id, confirm.draft))}><Check size={16} /></button>
                   </div>
                 )}
               </div>
@@ -766,6 +789,7 @@ function AIComposer({
   webSearch, setWebSearch, deepThink, setDeepThink, recording, recordSeconds, startRecording, cancelRecording,
   stopRecording, sendRecording, attachments, addFiles, addPreset, removeAttachment, picker, setPicker, spaces,
   chooseKnowledge, inputRef, mode, changeMode, modelId, setModelId, optimizing, runOptimize,
+  showRestorePrompt, restoreOriginalPrompt,
 }) {
   const fileInput = useRef(null);
   const imageInput = useRef(null);
@@ -1025,6 +1049,11 @@ function AIComposer({
               {optimizing ? <span className="ai-optimize-spinner" aria-hidden="true" /> : <Sparkle size={16} weight="fill" />}
             </button>
           )}
+          {showRestorePrompt && (
+            <button type="button" className="ai-restore-prompt" onClick={restoreOriginalPrompt}>
+              还原原文
+            </button>
+          )}
           <div className="ai-model-picker">
             <button
               ref={modelTriggerRef}
@@ -1056,7 +1085,7 @@ function AIComposer({
           <button className="voice-input" type="button" aria-label="开始语音输入" onClick={startRecording}>
             <Microphone size={20} />
           </button>
-          <button className="send" aria-label="发送" onClick={() => submit()}><ArrowUp size={21} weight="bold" /></button>
+          <button className="send" aria-label="发送" disabled={!message.trim()} onClick={() => submit()}><ArrowUp size={21} weight="bold" /></button>
         </div>
       </div>
       <input ref={fileInput} className="ai-file-input" data-testid="ask-attachment-input" type="file" hidden aria-label="选择附件" onChange={(event) => { addFiles(event.target.files, 'file'); event.target.value = ''; }} />

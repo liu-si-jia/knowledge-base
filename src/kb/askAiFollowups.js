@@ -5,10 +5,10 @@ export const ASK_COPIED_MS = 1500;
 export const COMPETE_SKILL = '竞品分析';
 export const CONFIRM_DEMO_QUESTION = '帮我用竞品分析的方式分析一下';
 export const CONFIRM_HISTORY_TITLE = '帮我做竞品分析';
-export const CONFIRM_INTRO = '为明确分析目标，您这句需求里还缺关键信息：要分析的对象是什么？为了不做无用功，请先帮我确认两点：';
-export const CONFIRM_HINT = '我已经向您展示了确认表单，请您选择：';
+export const CONFIRM_INTRO = '为明确分析目标，还需要先确认两点：要分析的对象是什么，以及这次分析主要用来做什么。';
+export const CONFIRM_HINT = '';
 export const CONFIRM_TITLE = '确认竞品分析目标';
-export const CONFIRM_HEAD = '和用户确认需求';
+export const CONFIRM_HEAD = '请确认分析目标';
 export const CONFIRM_FOLLOWUP_PREFIX = '已收到你的确认：';
 
 export const PERSONAL_LIBRARY = { type: 'library', id: 'space-personal', name: '周宁的个人知识库' };
@@ -43,13 +43,13 @@ export const PRESET_FILE = {
 };
 
 export const REQUIRED_SEED_TITLES = [
-  '报销需要哪些材料',
-  '个人知识库里有哪些文件',
-  '帮我做竞品分析',
-  '看看这张发票',
+  '报销需要哪些材料？',
+  '个人知识库里有哪些文件？',
+  '帮我用竞品分析的方式分析一下',
+  '看看这张图里的发票能不能报',
   '先看这份材料',
-  '结合库和截图看看',
-  '按库里的材料做分析',
+  '结合知识库和这张图，帮我看看授权说明',
+  '按这个库里的材料做分析',
 ];
 
 export const CONFIRM_QUESTIONS = [
@@ -57,8 +57,8 @@ export const CONFIRM_QUESTIONS = [
     id: 'q1',
     title: '这次想分析的对象是什么？',
     options: [
-      { id: 'q1-a', label: 'A. 我自己的产品/方案（请稍后告诉我名称）' },
-      { id: 'q1-b', label: 'B. 某个外部产品/公司（请稍后告诉我名称）' },
+      { id: 'q1-a', label: 'A. 我自己的产品/方案' },
+      { id: 'q1-b', label: 'B. 某个外部产品/公司' },
       { id: 'q1-c', label: 'C. 某个地区/市场的竞争格局' },
       { id: 'q1-d', label: 'D. 我还没想清楚，想先看看怎么用' },
     ],
@@ -94,8 +94,18 @@ export function createConfirmState() {
     draft: '',
     answers: Object.fromEntries(CONFIRM_QUESTIONS.map((question) => [question.id, ''])),
     extras: Object.fromEntries(CONFIRM_QUESTIONS.map((question) => [question.id, []])),
+    names: { q1: '' },
     followup: '',
   };
+}
+
+export function optionAllowsName(optionId) {
+  return optionId === 'q1-a' || optionId === 'q1-b';
+}
+
+export function changeConfirmName(confirm, questionId, value) {
+  if (!confirm || confirm.submitted) return confirm;
+  return { ...confirm, names: { ...(confirm.names || {}), [questionId]: value } };
 }
 
 export function optionsForQuestion(question, confirm) {
@@ -122,7 +132,20 @@ export function canSubmitConfirm(confirm) {
 export function confirmFollowupText(confirm) {
   const q1 = optionShortText(selectedOption(confirm, 'q1')?.label || '');
   const q2 = optionShortText(selectedOption(confirm, 'q2')?.label || '');
-  return `已收到你的确认：分析对象是${q1}，用途是${q2}。下面先给出一个可继续细化的分析框架。`;
+  const name = optionAllowsName(confirm.answers?.q1) ? String(confirm.names?.q1 || '').trim() : '';
+  const namePart = name ? `，名称是「${name}」` : '';
+  return [
+    `已收到你的确认：分析对象是${q1}${namePart}，用途是${q2}。`,
+    '',
+    '下面是一份可以继续细化的分析框架：',
+    '',
+    '1. 分析范围：明确对象、对比样本和时间范围。',
+    '2. 对比维度：产品能力、定价、客户口碑、近期动态。',
+    '3. 资料收集：先从当前可见知识里整理已有口径和材料，缺口再另补。',
+    '4. 结论与建议：归纳差异和风险，给出可执行的下一步。',
+    '',
+    '你可以直接指出要先补哪一块，或提供更具体的产品名称，我再往下细化。',
+  ].join('\n');
 }
 
 export function selectConfirmOption(confirm, questionId, optionId) {
@@ -209,7 +232,7 @@ export function copyAnswerText(message, visibleText) {
 }
 
 export function regeneratedAnswerText(text) {
-  const base = String(text || '模拟回答：已根据当前问题重新整理要点。').trim();
+  const base = String(text || '已根据当前问题重新整理要点。').replace(/^模拟回答：\s*/, '').trim();
   if (base.includes('（重新生成）')) return base;
   return `${base}\n（重新生成）`;
 }
@@ -218,7 +241,7 @@ export function buildGeneratedTurn({ question, skills = [], knowledge = [], atta
   const showConfirm = shouldShowConfirmCard({ skills, question });
   const finalAnswer = showConfirm
     ? { text: CONFIRM_INTRO, citations: answer?.citations || [] }
-    : { text: answer?.text || `模拟回答：已围绕「${question}」整理当前可见知识中的要点。`, citations: answer?.citations || [] };
+    : { text: answer?.text || `已围绕「${question}」整理当前可见知识中的要点。`, citations: answer?.citations || [], note: answer?.note || '' };
   return {
     question,
     skills: [...skills],
@@ -226,7 +249,7 @@ export function buildGeneratedTurn({ question, skills = [], knowledge = [], atta
     attachments: attachments.map((item) => ({ ...item })),
     status: 'generating',
     confirm: showConfirm ? createConfirmState() : null,
-    confirmHint: showConfirm ? CONFIRM_HINT : '',
+    confirmHint: '',
     pendingAnswer: finalAnswer,
     answer: { text: '', citations: [] },
     ...extras,
@@ -248,7 +271,7 @@ export function beginRegenerateMessage(message) {
     ...message,
     status: 'regenerating',
     confirm: shouldShowConfirmCard(message) ? createConfirmState() : null,
-    confirmHint: shouldShowConfirmCard(message) ? CONFIRM_HINT : '',
+    confirmHint: '',
     followup: '',
     pendingAnswer,
     answer: { text: '', citations: [] },

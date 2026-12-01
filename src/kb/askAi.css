@@ -822,26 +822,26 @@
 .knowledge-ai-workspace .ai-confirm-toggle .ai-confirm-state.is-done{color:#2a9a78}
 .knowledge-ai-workspace .ai-confirm-toggle .ai-confirm-caret{color:#9096a0;margin-left:auto}
 .knowledge-ai-workspace .ai-confirm-card{
-  margin-top:8px;
+  margin-top:6px;
   border:1px solid #e6e8ed;
   border-radius:12px;
   background:#f7f8fa;
   overflow:hidden;
 }
 .knowledge-ai-workspace .ai-confirm-title{
-  padding:12px 16px;
+  padding:8px 12px;
   border-bottom:1px solid #eceff3;
   color:#26282d;
   font-size:14px;
   font-weight:600;
 }
-.knowledge-ai-workspace .ai-confirm-body{padding:16px}
-.knowledge-ai-workspace .ai-confirm-question+.ai-confirm-question{margin-top:20px}
-.knowledge-ai-workspace .ai-confirm-question>p{margin:0 0 10px;color:#26282d;font-size:13px;font-weight:600}
-.knowledge-ai-workspace .ai-confirm-options{display:flex;flex-wrap:wrap;gap:8px}
+.knowledge-ai-workspace .ai-confirm-body{padding:10px 12px}
+.knowledge-ai-workspace .ai-confirm-question+.ai-confirm-question{margin-top:10px}
+.knowledge-ai-workspace .ai-confirm-question>p{margin:0 0 6px;color:#26282d;font-size:13px;font-weight:600}
+.knowledge-ai-workspace .ai-confirm-options{display:flex;flex-wrap:wrap;gap:6px}
 .knowledge-ai-workspace .ai-confirm-option{
-  min-height:36px;
-  padding:8px 12px 8px 10px !important;
+  min-height:32px;
+  padding:6px 10px 6px 8px !important;
   border:1px solid #e6e8ed !important;
   border-radius:10px !important;
   background:#fff !important;
@@ -944,7 +944,7 @@
 .knowledge-ai-workspace .ai-confirm-foot{
   background:#fff;
   border-top:1px solid #eceff3;
-  padding:10px 16px;
+  padding:8px 12px;
   display:flex;
   justify-content:flex-end;
 }
@@ -971,7 +971,42 @@
   color:#1d5bd6 !important;
   cursor:default;
 }
-.knowledge-ai-workspace .ai-confirm-followup{margin:12px 0 0;color:#4c515a;font-size:14px;line-height:1.7}
+.knowledge-ai-workspace .ai-confirm-followup{margin:12px 0 0;color:#4c515a;font-size:14px;line-height:1.7;white-space:pre-wrap}
+.knowledge-ai-workspace .ai-answer-card>p{white-space:pre-wrap}
+.knowledge-ai-workspace .ai-confirm-name{margin-top:8px}
+.knowledge-ai-workspace .ai-confirm-name input{
+  width:100%;
+  height:32px;
+  box-sizing:border-box;
+  padding:0 10px;
+  border:1px solid #e6e8ed;
+  border-radius:8px;
+  background:#fff;
+  color:#34373d;
+  font-size:13px;
+}
+.knowledge-ai-workspace .ai-confirm-name input::placeholder{color:#9096a0}
+.knowledge-ai-workspace .ai-restore-prompt{
+  height:28px !important;
+  padding:0 8px !important;
+  border:0;
+  border-radius:7px !important;
+  background:transparent !important;
+  color:#5c6169 !important;
+  font-size:12px !important;
+  font-weight:400;
+  width:auto !important;
+  white-space:nowrap;
+}
+.knowledge-ai-workspace .ai-restore-prompt:hover{background:#f1f4f8 !important;color:#26282d !important}
+.knowledge-ai-workspace .ai-composer .send-tools .send:disabled,
+.knowledge-ai-workspace .ai-composer .send-tools .send:disabled:hover{
+  background:#E8EBF0 !important;
+  color:#A8ADB6 !important;
+  cursor:not-allowed;
+  opacity:1 !important;
+  transform:none !important;
+}
 .knowledge-ai-workspace .ai-confirm-option:disabled,
 .knowledge-ai-workspace .ai-confirm-card.is-readonly .ai-confirm-option{cursor:default}
 

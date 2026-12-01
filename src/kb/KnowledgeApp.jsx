@@ -11,7 +11,7 @@ import { stageUploadBatch, visibleUploadTasks } from './uploadTasks.js';
 import GlobalSearch from './GlobalSearch.jsx';
 import { readDocumentDraft, storeDocumentDraft, removeDocumentDraft } from './documentDrafts.js';
 import { uploadPath, validateUploadSelection } from './folderUploads.js';
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Archive, ArrowClockwise, ArrowCounterClockwise, ArrowUp, ArrowsDownUp, ArrowsOutSimple,
   BookBookmark, Books, Briefcase, CaretDown, CaretRight, ChartBar, ChatCircleDots,
@@ -31,6 +31,7 @@ import { homeEntries, recentVisits, visitContent, toggleNodePin, isContentPinned
 import OverlayNotice from './OverlayNotice.jsx';
 import { ONLYOFFICE_OVERLAY_KEY } from './sessionOverlay.js';
 import AskPage from './AskPage.jsx';
+import { ASK_DISCLAIMER, mockAnswer, rewriteSuggestion } from './askAiAnswers.js';
 import './refinements.css';
 import { useLocationDialog } from './LocationPicker.jsx';
 import { actionReason, favorites, setFavorite, batchPreflight, performBatch, sourceLocations } from './fileActions.js';
@@ -106,14 +107,10 @@ function formatTime(value) {
 
 const answerAllowed = (state, userId, answer) => answer.citations.every(c => can(nodeRole(state, state.nodes.find(n => n.id === c.id), userId), "view"));
 
-function mockAnswer(state, userId, pool, question, current) {
-  const text = question.trim();
-  if (!text) return { text: "请先写下问题。这是模拟回答，没有调用模型。", citations: [] };
-  const faq = pool.find((node) => node.faq && (node.name === text || text.includes(node.name)));
-  if (faq) return { text: `命中已维护的问答，没有再生成一段新的回答：${faq.body}`, citations: [{ id: faq.id, name: faq.name }] };
-  const hits = pool.filter((node) => `${node.name}${node.body}`.includes(text.slice(0, 8)) || node.id === current?.id).slice(0, 3);
-  if (!hits.length) return { text: "当前身份在这个范围内看不到可引用的文档。模拟回答不会编造来源。", citations: [] };
-  return { text: `模拟回答：根据 ${hits.map((node) => `《${node.name}》`).join("、")}，${hits[0].body}`, citations: hits.map((node) => ({ id: node.id, name: node.name })) };
+function assistantNote(answer) {
+  const names = (answer?.citations || []).map((cite) => cite.name).filter(Boolean);
+  if (names.length) return `已引用 ${names.join('、')}`;
+  return answer?.note || '';
 }
 
 export function KnowledgeApp() {
@@ -378,6 +375,13 @@ function SpaceAiDrawer({ state, userId, space, targetId, onOpen, onClose,open=tr
   const [messages, setMessages] = useState([]);
   const [overviewOpen, setOverviewOpen] = useState(true);
   const [error,setError]=useState('');
+  const conversationRef=useRef(null);
+  useLayoutEffect(()=>{
+    const root=conversationRef.current;
+    if(!root||!messages.length)return;
+    const last=root.querySelector('.answer-block:last-of-type')||root.querySelector('.question-bubble:last-of-type');
+    last?.scrollIntoView({block:'start',inline:'nearest',behavior:'auto'});
+  },[messages]);
   const scope=current=>{
     const target=targetId?current.nodes.find(node=>node.id===targetId):null;
     const library=current.spaces.find(item=>item.id===(target?.spaceId||space.id));
@@ -394,13 +398,13 @@ function SpaceAiDrawer({ state, userId, space, targetId, onOpen, onClose,open=tr
     const latest=loadState(),fresh=scope(latest);
     if(latest.viewAs!==userId||!fresh.allowed){setError('关联内容已删除或权限发生变化，请重新选择可访问的内容。');return;}
     const answer = mockAnswer(latest, userId, fresh.pool, question, fresh.target?.type==='folder'?null:fresh.target);
-    setMessages(current=>[...current,{question,answer}]);setError('');setMessage("");
+    setMessages(current=>[...current,{question,answer}]);setError('');setMessage("");setOverviewOpen(false);
   };
   return <aside id="knowledge-context-ai-drawer" hidden={!open} aria-hidden={!open} className="knowledge-detail-ai-drawer document-ai-panel" aria-label="AI 对话">
     <header className="document-ai-header"><strong><Sparkle size={18} weight="fill" />问AI</strong><div><button type="button" aria-label="收起 AI 面板" onClick={onClose}><X size={19} /></button></div></header>
-    <div className="conversation-scroll document-ai-conversation-scroll"><article className="conversation-body">
+    <div ref={conversationRef} className="conversation-scroll document-ai-conversation-scroll"><article className="conversation-body">
       <section className="document-ai-overview"><button className="document-ai-section-title" type="button" onClick={()=>setOverviewOpen(value=>!value)}><span>知识概览<Sparkle size={13} weight="fill" /></span><CaretDown size={16} className={overviewOpen?'':'closed'} /></button>{overviewOpen&&<><p>当前已关联{kind}<strong>{label}</strong>。回答仅引用该范围内你可查看的文件，以下为模拟回答。</p><div className="document-ai-related"><span>相关知识</span><div className="context-ai-knowledge" title={label}>{context.target?<ContentIcon node={context.target} size={16}/>:<Books size={16}/>}<span>{label}</span></div></div></>}</section>
-      {messages.map((item,index)=>{const allowed=context.allowed&&item.answer.citations.every(cite=>validIds.has(cite.id));return <div key={index}><div className="question-bubble">{item.question}</div><div className="answer-block"><div className="answer-brand"><span><Robot size={18} /></span><div><strong>知识库助手</strong><small>模拟回答</small></div></div><p>{allowed?item.answer.text:'来源权限或关联范围已变化，此回答暂不可查看。'}</p><div className="kb-citations">{allowed&&item.answer.citations.map(cite=><button key={cite.id} type="button" onClick={()=>{const current=loadState(),fresh=scope(current);if(current.viewAs===userId&&fresh.pool.some(node=>node.id===cite.id))onOpen(cite.id);else setError('来源已不可访问，请重新提问。');}}>{cite.name}</button>)}</div></div></div>;})}
+      {messages.map((item,index)=>{const allowed=context.allowed&&item.answer.citations.every(cite=>validIds.has(cite.id));return <div key={index}><div className="question-bubble">{item.question}</div><div className="answer-block"><div className="answer-brand"><span><Robot size={18} /></span><div><strong>知识库助手</strong><small>{assistantNote(item.answer)}</small></div></div><p>{allowed?item.answer.text:'来源权限或关联范围已变化，此回答暂不可查看。'}</p><div className="kb-citations">{allowed&&item.answer.citations.map(cite=><button key={cite.id} type="button" onClick={()=>{const current=loadState(),fresh=scope(current);if(current.viewAs===userId&&fresh.pool.some(node=>node.id===cite.id))onOpen(cite.id);else setError('来源已不可访问，请重新提问。');}}>{cite.name}</button>)}</div></div></div>;})}
       {!messages.length&&<div className="document-ai-empty"><Robot size={28}/><strong>针对当前{kind}提问</strong><p>{context.allowed?'输入问题，回答将附上可访问的来源。':'关联内容已删除或当前没有查看权限。'}</p></div>}
     </article></div>
     <div className="composer conversation-composer document-ai-system-composer">
@@ -408,7 +412,7 @@ function SpaceAiDrawer({ state, userId, space, targetId, onOpen, onClose,open=tr
       <textarea aria-label="向AI提问" disabled={!context.allowed} value={message} onChange={event=>setMessage(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();ask();}}} placeholder="继续追问，回答会带来源" />
       <div className="composer-bottom"><div className="composer-tools"><span className="kb-sim-note" title={label}>模拟 · 当前{kind}</span></div><div className="send-tools"><button type="button" className="send" aria-label="发送" disabled={!message.trim()||!context.allowed} onClick={ask}><ArrowUp size={22} weight="bold" /></button></div></div>
     </div>
-    <p className="ai-content-disclaimer">内容由模拟回答生成，请核实重要信息。</p>
+    <p className="ai-content-disclaimer">{ASK_DISCLAIMER}</p>
   </aside>;
 }
 
@@ -468,6 +472,8 @@ function DocumentPage({ navigationGuard, state, update, userId, nodeId, startEdi
   const panel=useDocumentPanel(nodeId,role.view&&aiOpen);
   const bodyElement=useRef(null);
   const [messages, setMessages] = useState([]);
+  const conversationRef=useRef(null);
+  useLayoutEffect(()=>{const root=conversationRef.current;if(!root||!messages.length)return;const last=root.querySelector('.answer-block:last-of-type')||root.querySelector('.question-bubble:last-of-type');last?.scrollIntoView({block:'start',inline:'nearest',behavior:'auto'});},[messages]);
   const [toolbarCollapsed, setToolbarCollapsed] = useState(false);
   useEffect(()=>{
     const record=()=>{if(document.visibilityState!=='visible')return;try{const latest=loadState(),current=latest.nodes.find(n=>n.id===nodeId);if(latest.viewAs===userId&&contentRights(latest,current,userId).view)update(s=>visitContent(s,nodeId,userId));}catch{/* Reading remains available if recording a visit fails. */}};
@@ -542,10 +548,10 @@ function DocumentPage({ navigationGuard, state, update, userId, nodeId, startEdi
     if(knowledge.mode==='selection'&&(!knowledge.items.length||availableKnowledgeSelection(latest,userId,knowledge.items).length!==knowledge.items.length)){say('所选知识已不可用，请重新选择知识范围');return;}
     const pool=knowledgePool(latest,userId,current,knowledge);
     if(selectedQuote&&!pool.some(n=>n.id===node.id))pool.unshift(current);
-    const answer=selectedQuote&&/改写|润色|重写|优化/.test(text)?{text:`模拟改写建议（原型演示）：\n${selectedQuote.text.trim().replace(/。(?=\S)/g,'。\n')}\n\n可继续补充目标语气、篇幅和使用场景。`,citations:[{id:current.id,name:current.name}]}:mockAnswer(latest,userId,pool,text,current);
-    setMessages(items=>[...items,{question:text,quote:selectedQuote?.text||'',attachments:documentAttachments.map(file=>file.name),answer}]);setQuestion('');setSelectionToolbar(null);setAiOpen(true);
+    const answer=selectedQuote&&/改写|润色|重写|优化/.test(text)?{...rewriteSuggestion(selectedQuote.text),citations:[{id:current.id,name:current.name}],note:`已引用 ${current.name}`}:mockAnswer(latest,userId,pool,text,current);
+    setMessages(items=>[...items,{question:text,quote:selectedQuote?.text||'',attachments:documentAttachments.map(file=>file.name),answer}]);setQuestion('');setSelectionToolbar(null);setAiOpen(true);setOverviewOpen(false);
   };
-  const freshConversation=()=>{setMessages([]);setQuestion('');setSelectedQuote(null);setSelectionToolbar(null);setDocumentAttachments([]);setKnowledge({mode:'doc',items:[]});};
+  const freshConversation=()=>{setMessages([]);setQuestion('');setSelectedQuote(null);setSelectionToolbar(null);setDocumentAttachments([]);setKnowledge({mode:'doc',items:[]});setOverviewOpen(true);};
   const plainText = contentText(node, editing ? draft : node.body);
   const paragraphs=plainText.split(/\r?\n/).filter(line=>line.trim());
   const outline=documentOutline(node,editing?draft:node.body||'').filter(item=>!editing||!item.id.startsWith('doc-section-')),sections=documentSections(node,editing?draft:node.body||'');
@@ -601,9 +607,9 @@ function DocumentPage({ navigationGuard, state, update, userId, nodeId, startEdi
         {aiOpen&&<aside className={`document-ai-panel ${selectedQuote||documentAttachments.length?'has-ai-context':''}`} aria-label="AI 对话">
           <div className="document-ai-resize-handle" role="separator" tabIndex={0} aria-label="调整 AI 面板宽度" aria-orientation="vertical" aria-valuemin={280} aria-valuemax={panel.maximum} aria-valuenow={panel.width} onPointerDown={panel.startResize} onKeyDown={panel.resizeKey}/>
           <header className="document-ai-header"><strong><Sparkle size={18} weight="fill"/>问AI</strong><div><button type="button" aria-label="新建对话" onClick={freshConversation}><Plus size={19}/></button><button type="button" aria-label="关闭 AI 面板" onClick={()=>setAiOpen(false)}><X size={19}/></button></div></header>
-          <div className="conversation-scroll document-ai-conversation-scroll"><article className="conversation-body">
+          <div ref={conversationRef} className="conversation-scroll document-ai-conversation-scroll"><article className="conversation-body">
             <section className="document-ai-overview"><button className="document-ai-section-title" type="button" aria-expanded={overviewOpen} onClick={()=>setOverviewOpen(open=>!open)}><span>知识概览<Sparkle size={13} weight="fill"/></span><CaretDown size={16} className={overviewOpen?'':'closed'}/></button>{overviewOpen&&<><p>可以围绕<strong>{node.name}</strong>提问，也可选择其他有权查看的知识。</p><div className="document-ai-actions"><button type="button" onClick={()=>ask('请总结这篇文档')}><FileText size={16} weight="fill"/>总结这篇文档</button><button type="button" onClick={()=>ask('请根据这篇文档整理一份演示提纲')}><ProjectorScreenChart size={16} weight="fill"/>整理演示提纲</button><button type="button" onClick={()=>ask('请按层级梳理这篇文档的主要内容')}><ChartBar size={16} weight="fill"/>梳理文档结构</button><button type="button" onClick={()=>ask('请把这篇文档的关键信息用要点说明清楚')}><BookBookmark size={16} weight="fill"/>提炼关键要点</button></div><div className="document-ai-related"><span>相关知识</span><button type="button"><FileText size={16}/>{node.name}</button></div></>}</section>
-            {messages.map((item, index) => <div key={index}><div className="question-bubble">{item.quote&&<span className="doc-message-quote">{item.quote}</span>}{item.question}{!!item.attachments?.length&&<div className="doc-message-context">{item.attachments.filter(Boolean).join(' · ')}</div>}</div><div className="answer-block"><div className="answer-brand"><span><Robot size={18} /></span><div><strong>知识库助手</strong><small>模拟回答</small></div></div><p>{answerAllowed(state, userId, item.answer) ? item.answer.text : "来源权限已变化，此回答暂不可查看。"}</p><div className="kb-citations">{item.answer.citations.filter(cite => can(nodeRole(state, state.nodes.find(n => n.id === cite.id), userId), "view")).map((cite) => <button key={cite.id} type="button" onClick={() => onOpen(cite.id)}><Copy size={14} />{cite.name}</button>)}</div></div></div>)}
+            {messages.map((item, index) => <div key={index}><div className="question-bubble">{item.quote&&<span className="doc-message-quote">{item.quote}</span>}{item.question}{!!item.attachments?.length&&<div className="doc-message-context">{item.attachments.filter(Boolean).join(' · ')}</div>}</div><div className="answer-block"><div className="answer-brand"><span><Robot size={18} /></span><div><strong>知识库助手</strong><small>{assistantNote(item.answer)}</small></div></div><p>{answerAllowed(state, userId, item.answer) ? item.answer.text : "来源权限已变化，此回答暂不可查看。"}</p><div className="kb-citations">{item.answer.citations.filter(cite => can(nodeRole(state, state.nodes.find(n => n.id === cite.id), userId), "view")).map((cite) => <button key={cite.id} type="button" onClick={() => onOpen(cite.id)}><Copy size={14} />{cite.name}</button>)}</div></div></div>)}
             {!messages.length && <div className="document-ai-empty"><Robot size={28} /><strong>针对当前文档提问</strong><p>试试问文档标题，命中问答时会返回原文。</p></div>}
           </article></div>
           <div className="composer conversation-composer document-ai-system-composer doc-interactive-composer">
@@ -611,7 +617,7 @@ function DocumentPage({ navigationGuard, state, update, userId, nodeId, startEdi
             <textarea ref={questionInputRef} value={question} onChange={event=>setQuestion(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();ask();}}} placeholder="围绕文档提问，或选中正文引用"/>
             <div className="composer-bottom"><div className="composer-tools"><DocumentKnowledgePicker state={state} userId={userId} node={node} value={knowledge} onChange={setKnowledge} attachments={documentAttachments} onAttachmentsChange={setDocumentAttachments} onNotice={say}/></div><div className="send-tools"><button type="button" className="send" aria-label="发送" disabled={!question.trim()} onClick={()=>ask()}><ArrowUp size={22} weight="bold"/></button></div></div>
           </div>
-          <p className="ai-content-disclaimer">内容由模拟回答生成，请核实重要信息。</p>
+          <p className="ai-content-disclaimer">{ASK_DISCLAIMER}</p>
         </aside>}
       </div>
       <footer className="document-status-bar" aria-label="文档状态栏">

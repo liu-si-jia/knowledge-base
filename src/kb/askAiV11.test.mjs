@@ -158,7 +158,7 @@ test.describe('问AI页 v1.1 交互闭环', { timeout: 180000 }, () => {
 
   test('已有回复不再露出文字链，悬停操作可复制并在原位重新回答', async () => {
     const document = await mount('#/ask');
-    await openHistory(document, '报销需要哪些材料');
+    await openHistory(document, '报销需要哪些材料？');
     const thread = document.querySelector('.ai-thread');
     assert.equal(thread.textContent.includes('继续追问'), false);
     assert.equal(thread.textContent.includes('有帮助'), false);
@@ -181,21 +181,21 @@ test.describe('问AI页 v1.1 交互闭环', { timeout: 180000 }, () => {
 
   test('5.5 预置会话的用户消息可区分类型，报销没有确认卡片', async () => {
     const document = await mount('#/ask');
-    await openHistory(document, '报销需要哪些材料');
+    await openHistory(document, '报销需要哪些材料？');
     assert.equal(document.querySelector('.ai-user-chip'), null);
     assert.equal(document.querySelector('.ai-confirm-card, .ai-confirm-toggle'), null);
 
-    await openHistory(document, '个人知识库里有哪些文件');
+    await openHistory(document, '个人知识库里有哪些文件？');
     assert.match(document.querySelector('.ai-user-chip.is-knowledge')?.textContent || '', /周宁的个人知识库/);
 
-    await openHistory(document, '帮我做竞品分析');
+    await openHistory(document, '帮我用竞品分析的方式分析一下');
     assert.equal(document.querySelector('.ai-user-chip.is-skill'), null);
     assert.match(document.querySelector('.knowledge-ai-user')?.textContent || '', /帮我用竞品分析的方式分析一下/);
     assert.ok(document.querySelector('.ai-confirm-toggle'));
     assert.match(document.querySelector('.ai-confirm-toggle')?.textContent || '', new RegExp(CONFIRM_HEAD));
     assert.equal((document.querySelector('.ai-answer-card, .ai-thread')?.textContent || '').includes('先加载竞品分析技能'), false);
 
-    await openHistory(document, '看看这张发票');
+    await openHistory(document, '看看这张图里的发票能不能报');
     assert.ok(document.querySelector('.knowledge-ai-user img, .ai-user-images'));
     assert.match(document.querySelector('.knowledge-ai-user')?.textContent || '', /看看这张图里的发票能不能报/);
 
@@ -203,41 +203,39 @@ test.describe('问AI页 v1.1 交互闭环', { timeout: 180000 }, () => {
     assert.match(document.querySelector('.ai-user-file')?.textContent || '', /Q3竞品调研\.pdf/);
     assert.match(document.querySelector('.ai-user-file')?.textContent || '', /1\.2 MB/);
 
-    await openHistory(document, '结合库和截图看看');
+    await openHistory(document, '结合知识库和这张图，帮我看看授权说明');
     assert.ok(document.querySelector('.ai-user-images img, .ai-user-images'));
     assert.match(document.querySelector('.ai-user-chip.is-knowledge')?.textContent || '', /产品手册库/);
 
-    await openHistory(document, '按库里的材料做分析');
+    await openHistory(document, '按这个库里的材料做分析');
     assert.equal(document.querySelector('.ai-user-chip.is-skill'), null);
     assert.match(document.querySelector('.ai-user-chip.is-knowledge')?.textContent || '', /产品手册库/);
     assert.equal(document.querySelector('.ai-confirm-card, .ai-confirm-toggle'), null);
   });
 
-  test('确认卡片可走完禁用、添加、提交续写，重新回答后回到未提交', async () => {
+  test('确认卡片可走完禁用、选填名称、提交完整框架，重新回答后回到未提交', async () => {
     const document = await mount('#/ask');
-    await openHistory(document, '帮我做竞品分析');
+    await openHistory(document, '帮我用竞品分析的方式分析一下');
     const submit = document.querySelector('.ai-confirm-submit');
     assert.ok(submit);
     assert.equal(submit.disabled, true);
     assert.equal(submit.textContent.trim(), '提交');
-    await click(api, byText(document, 'C. 某个地区/市场的竞争格局'));
+    assert.equal(document.querySelector('.ai-confirm-add'), null);
+    assert.equal((document.body.textContent || '').includes('添加选项'), false);
+    await click(api, byText(document, 'A. 我自己的产品/方案'));
     assert.equal(document.querySelector('.ai-confirm-submit').disabled, true);
-    const secondQuestion = document.querySelectorAll('.ai-confirm-question')[1];
-    await click(api, byText(secondQuestion, '添加选项'));
-    const input = document.querySelector('.ai-confirm-input input');
-    assert.equal(input.placeholder, '请输入');
-    await type(api, input, '会被取消');
-    await click(api, document.querySelector('[aria-label="取消"]'));
-    assert.equal(document.querySelector('.ai-confirm-input'), null);
-    assert.equal(document.querySelector('.ai-confirm-card')?.textContent.includes('会被取消'), false);
-    await click(api, byText(document.querySelectorAll('.ai-confirm-question')[1], '添加选项'));
-    await type(api, document.querySelector('.ai-confirm-input input'), '华东市场');
-    await click(api, document.querySelector('[aria-label="确认"]'));
-    assert.match(document.querySelector('.ai-confirm-card')?.textContent || '', /F\. 华东市场/);
+    const nameInput = document.querySelector('.ai-confirm-name input');
+    assert.ok(nameInput);
+    assert.equal(nameInput.placeholder, '请输入名称（选填）');
+    await type(api, nameInput, '知引');
+    await click(api, byText(document, 'A. 做决策 — 选型/定价/决定做不做'));
     assert.equal(document.querySelector('.ai-confirm-submit').disabled, false);
     await click(api, document.querySelector('.ai-confirm-submit'));
     assert.equal(document.querySelector('.ai-confirm-submit').textContent.trim(), '已提交');
-    assert.match(document.querySelector('.ai-confirm-followup')?.textContent || '', /已收到你的确认：分析对象是某个地区\/市场的竞争格局，用途是华东市场/);
+    const followup = document.querySelector('.ai-confirm-followup')?.textContent || '';
+    assert.match(followup, /已收到你的确认：分析对象是我自己的产品\/方案，名称是「知引」，用途是做决策。/);
+    assert.match(followup, /1\. 分析范围：/);
+    assert.match(followup, /4\. 结论与建议：/);
     await click(api, document.querySelector('.ai-confirm-toggle'));
     assert.match(document.querySelector('.ai-confirm-state.is-done')?.textContent || '', /已提交/);
     await click(api, document.querySelector('.ai-confirm-toggle'));
@@ -248,9 +246,9 @@ test.describe('问AI页 v1.1 交互闭环', { timeout: 180000 }, () => {
     assert.ok(document.querySelector('.ai-confirm-card'));
     assert.equal(document.querySelector('.ai-confirm-submit').textContent.trim(), '提交');
     assert.equal(document.querySelector('.ai-confirm-submit').disabled, true);
-    assert.equal(document.querySelector('.ai-confirm-card')?.textContent.includes('F. 华东市场'), false);
+    assert.equal(document.querySelector('.ai-confirm-name'), null);
     assert.equal((document.querySelector('.ai-confirm-followup')?.textContent || '').includes('已收到你的确认'), false);
-    assert.match(document.querySelector('.ai-confirm-followup')?.textContent || document.body.textContent, /请您选择|确认竞品分析目标/);
+    assert.match(document.querySelector('.ai-confirm-title')?.textContent || document.body.textContent, /确认竞品分析目标/);
   });
 
   test('现场发送先出现用户气泡和正在生成，演示文案才出确认卡片', async () => {
@@ -269,22 +267,16 @@ test.describe('问AI页 v1.1 交互闭环', { timeout: 180000 }, () => {
     assert.match(document.querySelector('.ai-answer-card')?.textContent || '', /为明确分析目标/);
   });
 
-  test('进入确认卡片会话会滚到提交和收尾说明', async () => {
-    const calls = [];
-    api.dom.window.HTMLElement.prototype.scrollIntoView = function scrollIntoView(opts) {
-      calls.push({
-        className: String(this.className || ''),
-        tag: this.tagName,
-        text: (this.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40),
-        opts,
-      });
-    };
+  test('进入确认卡片会话时保留问句在视野内，不再出现表单旁白', async () => {
     const document = await mount('#/ask');
-    await openHistory(document, '帮我做竞品分析');
+    await openHistory(document, '帮我用竞品分析的方式分析一下');
     assert.ok(document.querySelector('.ai-confirm-submit'));
-    assert.match(document.querySelector('.ai-confirm-followup')?.textContent || '', /我已经向您展示了确认表单，请您选择/);
-    assert.ok(calls.some((item) => /ai-confirm-followup|ai-confirm-submit|ai-answer-card/.test(item.className)), JSON.stringify(calls));
-    await openHistory(document, '报销需要哪些材料');
+    assert.match(document.querySelector('.knowledge-ai-user')?.textContent || '', /帮我用竞品分析的方式分析一下/);
+    assert.match(document.querySelector('.ai-confirm-toggle')?.textContent || '', /请确认分析目标/);
+    assert.equal((document.body.textContent || '').includes('我已经向您展示了确认表单'), false);
+    assert.equal((document.body.textContent || '').includes('和用户确认需求'), false);
+    assert.equal(document.querySelector('.ai-thread')?.scrollTop || 0, 0);
+    await openHistory(document, '报销需要哪些材料？');
     assert.equal(document.querySelector('.ai-confirm-card, .ai-confirm-toggle'), null);
   });
 });

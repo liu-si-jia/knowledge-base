@@ -175,7 +175,7 @@ test.describe('问AI欢迎区方案 A', { timeout: 180000 }, () => {
 
   test('历史里帮我做竞品分析仍可进入确认，导语不再提技能', async () => {
     const document = await mount('#/ask');
-    await click(api, byText(document, '帮我做竞品分析'));
+    await click(api, byText(document, '帮我用竞品分析的方式分析一下'));
     assert.ok(document.querySelector('.ai-confirm-card'));
     const body = document.querySelector('.ai-answer-card, .ai-thread')?.textContent || '';
     assert.match(body, /为明确分析目标/);

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { DotsThree, MagnifyingGlass, PencilSimple, Trash, X } from '@phosphor-icons/react';
-import { HISTORY_DELETE_COPY, filterHistory, groupHistory } from './askHistory.js';
+import { HISTORY_DELETE_COPY, filterHistory, groupHistory, historyDeleteDialogTitle } from './askHistory.js';
 
 function MoreMenu({ item, onRename, onDelete, onClose }) {
   const root = useRef(null);
@@ -131,8 +131,8 @@ export default function AskHistoryPanel({ items, now, onOpen, onRename, onDelete
       </div>
       {pendingDelete && (
         <div className="knowledge-product-dialog-backdrop" onMouseDown={() => setPendingDelete(null)}>
-          <section className="knowledge-product-dialog" role="dialog" aria-modal="true" aria-label={`删除对话「${pendingDelete.title}」？`} onMouseDown={(event) => event.stopPropagation()}>
-            <h2>删除对话「{pendingDelete.title}」？</h2>
+          <section className="knowledge-product-dialog" role="dialog" aria-modal="true" aria-label={historyDeleteDialogTitle(pendingDelete.title)} onMouseDown={(event) => event.stopPropagation()}>
+            <h2>{historyDeleteDialogTitle(pendingDelete.title)}</h2>
             <p>{HISTORY_DELETE_COPY}</p>
             <div className="kb-dialog-actions">
               <button type="button" onClick={() => setPendingDelete(null)}>取消</button>
