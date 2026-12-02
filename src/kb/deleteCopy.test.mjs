@@ -124,18 +124,35 @@ test.describe('删除确认与编辑顶栏界面', { timeout: 180000 }, () => {
     assert.equal(dialog.querySelector('p')?.textContent, '该内容将移入回收站，之后可在回收站恢复。');
   });
 
-  test('编辑顶栏补上切换身份和设置，并保留编辑操作', async () => {
+  test('文档顶栏只保留返回、文件名区、保存状态和时间、AI 与更多，编辑操作仍在', async () => {
     const document = await mount('#/doc/doc-note?view=personal');
     const bar = document.querySelector('.document-chrome-bar');
     assert.ok(bar);
-    assert.equal(bar.querySelector('[aria-label="原型演示 · 切换身份"]')?.tagName, 'SELECT');
-    assert.match(bar.textContent, /原型演示 · 切换身份/);
-    const settings = [...bar.querySelectorAll('button')].find(button => button.textContent.trim() === '设置');
-    assert.ok(settings);
-    assert.equal(settings.disabled, false);
+    assert.equal(bar.querySelector('[aria-label="原型演示 · 切换身份"]'), null);
+    assert.equal(bar.textContent.includes('原型演示 · 切换身份'), false);
+    assert.equal([...bar.querySelectorAll('button')].some(button => button.textContent.trim() === '设置'), false);
+    assert.equal(bar.querySelector('.avatar, .document-chrome-settings'), null);
     assert.match(bar.textContent, /返回/);
+    assert.match(bar.textContent, /本周要整理的口径/);
+    assert.ok(bar.querySelector('.new-saved-status'));
     assert.ok(bar.querySelector('[aria-label="问 AI"]'));
     assert.ok(bar.querySelector('[aria-label="本周要整理的口径更多操作"]'));
+    const actions = bar.querySelector('.document-window-actions');
+    const ai = actions.querySelector('[aria-label="问 AI"]');
+    const more = actions.querySelector('[aria-label="本周要整理的口径更多操作"]');
+    assert.ok(ai && more && ai.compareDocumentPosition(more) & document.DOCUMENT_POSITION_FOLLOWING);
+    assert.ok(document.querySelector('.document-ai-panel'), 'AI 抽屉默认应打开');
+    await click(api, document.querySelector('[aria-label="问 AI"]'));
+    assert.equal(document.querySelector('.document-ai-panel'), null);
+    await click(api, document.querySelector('[aria-label="问 AI"]'));
+    assert.ok(document.querySelector('.document-ai-panel'));
+  });
+
+  test('身份切换和知识库设置仍可从知识库页进入', async () => {
+    const document = await mount('#/shared');
+    assert.ok(document.querySelector('[aria-label="当前身份"]') || document.querySelector('[aria-label="原型演示 · 切换身份"]'));
+    const settings = document.querySelector('[aria-label="知识库设置 产品手册库"], [title="知识库设置"]');
+    assert.ok(settings);
     await click(api, settings);
     assert.ok(document.querySelector('[aria-label="知识库设置"]'));
   });

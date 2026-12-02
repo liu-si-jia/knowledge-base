@@ -10,7 +10,6 @@ import {
   QA_MODE,
   QA_MODE_HINT,
   AGENT_MODE_HINT,
-  OPTIMIZE_PROMPT_HINT,
   attachmentsAfterModeChange,
   composerToolsForMode,
   availableKnowledgeSelection,
@@ -23,7 +22,6 @@ import {
   knowledgeTeamGroups,
   nextPromptBatch,
   formatConversationTime,
-  optimizePrompt,
   recentKnowledgeItems,
   selectionKey,
   toggleKnowledgeSelection,
@@ -82,7 +80,7 @@ test('已选知识可用于过滤提问范围，并在不可访问时剔除', ()
   assert.deepEqual(filterKnowledgeGroups(groups, '产品团队', nodesBySpace), []);
 });
 
-test('推荐提问批次可循环切换，模型列表与优化提问使用模拟数据', () => {
+test('推荐提问批次可循环切换，模型列表使用模拟数据', () => {
   assert.equal(ASK_PROMPT_BATCHES.length >= 2, true);
   assert.deepEqual(ASK_PROMPT_BATCHES[0].map((item) => item.text), ['报销需要哪些材料？', '帮我根据库里的材料起草一份说明', '竞品分析需要关注哪些维度？', '把交付复盘的结论整理成纪要']);
   assert.deepEqual(ASK_PROMPT_BATCHES[1].map((item) => item.text), ['个人知识库里有哪些文件？', '先看这份材料并给出要点', '本周待办事项有哪些？', '知识库怎么授权给同事']);
@@ -102,11 +100,6 @@ test('推荐提问批次可循环切换，模型列表与优化提问使用模�
   ]);
   assert.equal(ASK_MODELS.every((item) => !item.badge), true);
   assert.equal(JSON.stringify(ASK_MODELS).includes('限时折扣'), false);
-  assert.equal(optimizePrompt('报销怎么走'), '报销怎么走？请按当前可见知识说明，并列出依据。');
-  assert.equal(optimizePrompt('报销需要哪些材料'), '报销需要哪些材料？请按当前可见知识说明，并列出依据。');
-  assert.equal(optimizePrompt('报销需要哪些材料？'), '报销需要哪些材料？');
-  assert.equal(optimizePrompt('请基于当前可见知识，围绕以下问题给出结构化回答，先列出要点和依据，再给出可执行建议：\n报销怎么走'), '报销怎么走？请按当前可见知识说明，并列出依据。');
-  assert.equal(optimizePrompt('  '), '');
   assert.equal(formatRecordTime(6), '0:06');
   assert.equal(formatRecordTime(75), '1:15');
   assert.equal(waveformBarCount(0), 0);
@@ -121,7 +114,6 @@ test('推荐提问批次可循环切换，模型列表与优化提问使用模�
   assert.equal(attachmentsAfterModeChange(AGENT_MODE, [{ name: 'a.png' }]).length, 1);
   assert.equal(QA_MODE_HINT, '基于知识库搜索，优先保证回答速度');
   assert.equal(AGENT_MODE_HINT, 'Agent 可自主规划与执行复杂任务');
-  assert.equal(OPTIMIZE_PROMPT_HINT, '优化提问');
   assert.deepEqual(composerToolsForMode(QA_MODE), ['knowledge', 'webSearch', 'deepThink']);
   assert.deepEqual(composerToolsForMode(AGENT_MODE), ['knowledge', 'attachment', 'image', 'deepThink']);
   assert.equal(ASK_TOOL_LABELS.knowledge, '选择知识库');

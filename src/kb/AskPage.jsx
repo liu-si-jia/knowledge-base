@@ -2,16 +2,16 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ArrowClockwise, ArrowUp, Brain, CaretDoubleLeft, CaretDoubleRight, CaretDown, CaretUp,
   ChartBar, Check, Clock, Copy, FileText, Folder, Globe, Image as ImageIcon, ListChecks, Microphone,
-  Paperclip, PencilSimple, Plus, Robot, Sparkle, Square, Users, X,
+  Paperclip, PencilSimple, Plus, Robot, Square, Users, X,
 } from '@phosphor-icons/react';
 import { can, nodeRole, visibleSpaces } from './store.js';
 import { ASK_DISCLAIMER } from './askAiAnswers.js';
 import { createSeedHistory, loadAskSessions, renameHistory, saveAskSessions, upsertHistory } from './askHistory.js';
 import {
   AGENT_MODE, AGENT_MODE_HINT, ASK_MODELS, ASK_PROMPT_BATCHES, ASK_TOOL_LABELS, DEFAULT_ASK_MODEL_ID,
-  OPTIMIZE_PROMPT_DELAY_MS, OPTIMIZE_PROMPT_HINT, QA_MODE, QA_MODE_HINT, RECORDING_TRANSCRIPT,
+  QA_MODE, QA_MODE_HINT, RECORDING_TRANSCRIPT,
   attachmentsAfterModeChange, availableKnowledgeSelection, formatConversationTime, formatRecordTime,
-  isImageAttachment, knowledgeLabel, knowledgePoolFromSelection, modelById, nextPromptBatch, optimizePrompt,
+  isImageAttachment, knowledgeLabel, knowledgePoolFromSelection, modelById, nextPromptBatch,
   selectionKey, toggleKnowledgeSelection, waveformBarCount, waveformBarStyle,
 } from './askComposer.js';
 import {
@@ -70,10 +70,6 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
   const pendingComposerFocus = useRef(false);
   const [drawerOpen, setDrawerOpen] = useState(true);
   const [focusHistory, setFocusHistory] = useState(0);
-  const [optimizing, setOptimizing] = useState(false);
-  const [optimizeBase, setOptimizeBase] = useState('');
-  const [optimizeResult, setOptimizeResult] = useState('');
-  const optimizeRef = useRef({ base: '', result: '' });
   const [history, setHistory] = useState(() => initialSession.current.history);
   const [activeId, setActiveId] = useState(() => initialSession.current.activeId || '');
   const [notice, setNotice] = useState('');
@@ -144,10 +140,6 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
     setMessage('');
     setPicker('');
     setKnowledge([]);
-    setOptimizing(false);
-    setOptimizeBase('');
-    setOptimizeResult('');
-    optimizeRef.current = { base: '', result: '' };
     setAttachments((current) => {
       current.forEach((item) => { if (item.preview && item.preview.startsWith('blob:')) URL.revokeObjectURL(item.preview); });
       return [];
@@ -321,29 +313,6 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
       return current.filter((item) => item.id !== id);
     });
   };
-  const runOptimize = () => {
-    if (!message.trim() || optimizing) return;
-    setOptimizing(true);
-    window.setTimeout(() => {
-      setMessage((current) => {
-        const rec = optimizeRef.current;
-        const nextBase = (!rec.base || (current !== rec.base && current !== rec.result)) ? current : rec.base;
-        const next = optimizePrompt(current);
-        rec.base = nextBase;
-        rec.result = next;
-        setOptimizeBase(nextBase);
-        setOptimizeResult(next);
-        return next;
-      });
-      setOptimizing(false);
-    }, OPTIMIZE_PROMPT_DELAY_MS);
-  };
-  const restoreOriginalPrompt = () => {
-    const base = optimizeRef.current.base || optimizeBase;
-    if (!base) return;
-    setMessage(base);
-  };
-  const showRestorePrompt = !!(optimizeBase && message !== optimizeBase);
   const openHistoryDrawer = () => {
     setDrawerOpen(true);
     setFocusHistory((value) => value + 1);
@@ -470,10 +439,6 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
           changeMode={changeMode}
           modelId={modelId}
           setModelId={setModelId}
-          optimizing={optimizing}
-          runOptimize={runOptimize}
-          showRestorePrompt={showRestorePrompt}
-          restoreOriginalPrompt={restoreOriginalPrompt}
         />
         <p className="knowledge-ai-disclaimer">{ASK_DISCLAIMER}</p>
         {notice && <div className="knowledge-product-toast" role="status">{notice}<button type="button" onClick={() => setNotice('')}>知道了</button></div>}
@@ -788,8 +753,7 @@ function AIComposer({
   state, userId, message, onMessageChange, submit, knowledge, setKnowledge,
   webSearch, setWebSearch, deepThink, setDeepThink, recording, recordSeconds, startRecording, cancelRecording,
   stopRecording, sendRecording, attachments, addFiles, addPreset, removeAttachment, picker, setPicker, spaces,
-  chooseKnowledge, inputRef, mode, changeMode, modelId, setModelId, optimizing, runOptimize,
-  showRestorePrompt, restoreOriginalPrompt,
+  chooseKnowledge, inputRef, mode, changeMode, modelId, setModelId,
 }) {
   const fileInput = useRef(null);
   const imageInput = useRef(null);
@@ -1038,22 +1002,6 @@ function AIComposer({
           </div>
         </div>
         <div className="send-tools">
-          {!!message.trim() && (
-            <button
-              type="button"
-              className={`ai-optimize${optimizing ? ' is-loading' : ''}`}
-              aria-label={OPTIMIZE_PROMPT_HINT}
-              title={OPTIMIZE_PROMPT_HINT}
-              onClick={runOptimize}
-            >
-              {optimizing ? <span className="ai-optimize-spinner" aria-hidden="true" /> : <Sparkle size={16} weight="fill" />}
-            </button>
-          )}
-          {showRestorePrompt && (
-            <button type="button" className="ai-restore-prompt" onClick={restoreOriginalPrompt}>
-              还原原文
-            </button>
-          )}
           <div className="ai-model-picker">
             <button
               ref={modelTriggerRef}

@@ -16,9 +16,9 @@ import {
   Archive, ArrowClockwise, ArrowCounterClockwise, ArrowUp, ArrowsDownUp, ArrowsOutSimple,
   BookBookmark, Books, Briefcase, CaretDown, CaretRight, ChartBar, ChatCircleDots,
   CheckSquare, Clock, Compass, Copy, CornersOut, DotsThree, Eraser, Eye, File, FileText,
-  FolderOpen, Gear, Globe, House, Lightbulb, LinkSimple, List, ListNumbers, MagnifyingGlass,
+  FolderOpen, Globe, House, Lightbulb, LinkSimple, List, ListNumbers, MagnifyingGlass,
   Microphone, Note, PaintRoller, PencilLine, PencilSimple, Plus, ProjectorScreenChart,
-  PushPin, Robot, SidebarSimple, Sparkle, StarFour, TextAlignLeft, TextIndent,
+  PushPin, Robot, SidebarSimple, Sparkle, TextAlignLeft, TextIndent,
   TextOutdent, Trash, UploadSimple, UserCircle, UsersThree, Warning, X,
 } from "@phosphor-icons/react";
 import { publicAsset } from "../publicAsset.js";
@@ -32,6 +32,7 @@ import OverlayNotice from './OverlayNotice.jsx';
 import { ONLYOFFICE_OVERLAY_KEY } from './sessionOverlay.js';
 import AskPage from './AskPage.jsx';
 import { scrollDocumentAiToLatestTurn } from './documentAiScroll.js';
+import { openStoredContent } from './documentOpen.js';
 import { ASK_DISCLAIMER, mockAnswer, rewriteSuggestion } from './askAiAnswers.js';
 import './refinements.css';
 import { useLocationDialog } from './LocationPicker.jsx';
@@ -166,11 +167,10 @@ export function KnowledgeApp() {
   useEffect(()=>{setNotice('');setNoticeAction(null);setNoticePaused(false);},[userId]);
   const openDoc = id => {
     try{update(current=>visitContent(current,id,userId));}catch(error){say(error.message);return;}
-    const node = state.nodes.find(n => n.id === id), lib = state.spaces.find(s => s.id === node?.spaceId);
-    const origin = contentView(state,node,userId);
-    if(node?.type==='folder'){go(spaceUrl(node.spaceId,origin,node.id));return;}
-    const safePath = safeFolderTrail(state, lib?.id, userId, origin, node?.parentId);
-    go(`/doc/${id}?view=${origin}${safePath.length ? `&folder=${safePath.at(-1)}` : ""}`);
+    openStoredContent(loadState(), id, userId, {
+      go,
+      onBlocked: () => say('浏览器拦截了新标签，请允许弹出窗口后重试'),
+    });
   };
   const openAccess = (item, entity = "node") => setAccessTarget({ id: item.id, entity });
   const openHandover=(item,entity='node')=>{const reason=handoverReason(loadState(),item.id,entity,userId);if(reason){say(reason);return;}setHandoverTarget({id:item.id,entity});};
@@ -278,7 +278,7 @@ export function KnowledgeApp() {
     {actionContext?.action==='delete'&&<ConfirmAction title={actionContext.batch?`删除所选 ${actionContext.ids.length} 项内容？`:`删除「${actionNode?.name}」？`} body={contentDeleteBody({batchSummary:actionContext.batch?selectionSummary(state,actionContext.ids):'',hasFolder:actionContext.ids.some(id=>state.nodes.find(n=>n.id===id)?.type==='folder'),error:actionContext.error})} confirmText="删除" cancelText="取消" danger onClose={closeAction} onConfirm={()=>{try{update(s=>performBatch(s,{...actionContext,action:'delete'},userId).state);actionDone('已移入回收站');if(location.path==='doc')go(spaceUrl(actionNode.spaceId,location.view,actionNode.parentId));}catch(e){setActionContext(current=>({...current,error:e.message}));}}}/>}</>;
 
   if (location.path === "doc") {
-    return <><DocumentPage key={`${location.id}:${userId}`} navigationGuard={navigationGuard} state={state} update={update} userId={userId} nodeId={location.id} startEditing={location.editing} origin={location.view} fromFolder={location.folder} say={say} setConfirm={setConfirm} openSettings={openSettings} onOpen={openDoc} onAction={fileAction} notice={notice} setNotice={setNotice} noticeAction={noticeAction} onNoticeView={viewNotice} onNoticePause={setNoticePaused} onNoticeClose={closeNotice} />{actionDialogs}{relocationDialog}{uploadQueue}{confirm && <ConfirmDialog {...confirm} onClose={() => setConfirm(null)} />}</>;
+    return <><DocumentPage key={`${location.id}:${userId}`} navigationGuard={navigationGuard} state={state} update={update} userId={userId} nodeId={location.id} startEditing={location.editing} origin={location.view} fromFolder={location.folder} say={say} setConfirm={setConfirm} onOpen={openDoc} onAction={fileAction} notice={notice} setNotice={setNotice} noticeAction={noticeAction} onNoticeView={viewNotice} onNoticePause={setNoticePaused} onNoticeClose={closeNotice} />{actionDialogs}{relocationDialog}{uploadQueue}{confirm && <ConfirmDialog {...confirm} onClose={() => setConfirm(null)} />}</>;
   }
 
   const drawerSpace=detailAiTarget?state.spaces.find(item=>item.id===state.nodes.find(node=>node.id===detailAiTarget.id)?.spaceId):space;
@@ -451,7 +451,7 @@ function RecyclePage({state,userId,update,setConfirm,say}){
   </>;
 }
 
-function DocumentPage({ navigationGuard, state, update, userId, nodeId, startEditing = false, origin = "", fromFolder = "", say, setConfirm, openSettings, onOpen, onAction, notice, setNotice,noticeAction,onNoticeView,onNoticePause,onNoticeClose }) {
+function DocumentPage({ navigationGuard, state, update, userId, nodeId, startEditing = false, origin = "", fromFolder = "", say, setConfirm, onOpen, onAction, notice, setNotice,noticeAction,onNoticeView,onNoticePause,onNoticeClose }) {
   const node = state.nodes.find((item) => item.id === nodeId);
   const role = nodeRole(state, node, userId);
   const space = state.spaces.find((item) => item.id === node?.spaceId);
@@ -559,16 +559,12 @@ function DocumentPage({ navigationGuard, state, update, userId, nodeId, startEdi
   return <div className="knowledge-doc-shell">
     <header className="document-window-bar document-chrome-bar">
         <a className="knowledge-doc-back" title={space?.name||'知识库'} onClick={event => { if (editing && (isNewDraft||draft !== baseBody.current)) { event.preventDefault(); setLeave("back"); } }} href={`#${backUrl}`}><CaretRight size={17}/><span>返回 {space?.name || "知识库"}</span></a>
-        <div className="document-window-title"><ContentIcon node={node} size={20} /><DocumentTitle key={node.id} state={state} node={node} userId={userId} update={update} editable={role.edit}/><StarFour size={18} /></div>
+        <div className="document-window-title"><ContentIcon node={node} size={20} /><DocumentTitle key={node.id} state={state} node={node} userId={userId} update={update} editable={role.edit}/></div>
         <div className="document-window-actions">
           <span className="new-saved-status" role="status">{isNewDraft?"新建草稿 · 首次保存后生效":editing ? draft !== baseBody.current ? "有未保存修改" : "编辑中" : "已保存"}</span><span>{formatTime(node.updatedAt)}</span>
-          {!editable && <em className="kb-readonly">{node.format==='file'?'文件预览':`只读 · ${roleLabel(role)}`}</em>}
           {editing && <><button type="button" onClick={() => isNewDraft||draft !== baseBody.current ? setLeave("cancel") : discard()}>{isNewDraft?'放弃新建':'取消编辑'}</button><button type="button" onClick={save}>保存</button></>}
           <button type="button" aria-label="问 AI" onClick={() => setAiOpen(v=>!v)}><Sparkle size={18} />AI</button>
           <FileMenu state={state} node={node} userId={userId} context="document" editing={editing} onAction={(action,item)=>{if(action==='edit')startEdit();else if(action==='ai'){setKnowledge({mode:'doc',items:[]});setAiOpen(true);}else onAction(action,item);}}/>
-          <label className="kb-inline-identity">原型演示 · 切换身份<select aria-label="原型演示 · 切换身份" value={userId} onChange={e=>update(s=>({...s,viewAs:e.target.value}))}>{state.members.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
-          <button type="button" className="document-chrome-settings" disabled={!space||!libraryRights(state,space,userId).manage} title={!space||!libraryRights(state,space,userId).manage?'需要管理权限':undefined} onClick={()=>space&&openSettings(space)}><Gear size={17}/>设置</button>
-          <img className="avatar avatar-small" src={publicAsset("/user-avatar.png")} alt={memberName(state, node.ownerId)} />
         </div>
     </header>
     <main className="standalone-document-page document-editor-area">

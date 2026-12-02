@@ -332,7 +332,7 @@ test.describe('问AI八项展示与交互', { timeout: 180000 }, () => {
     assert.equal(textarea.value, '/');
   });
 
-  test('录音条、优化提问和模型选择使用模拟交互', async () => {
+  test('录音条和模型选择使用模拟交互，且已去掉优化提问', async () => {
     const document = await mount('#/ask');
     await click(api, document.querySelector('[aria-label="开始语音输入"]'));
     const bar = document.querySelector('.ai-recording-bar');
@@ -348,18 +348,15 @@ test.describe('问AI八项展示与交互', { timeout: 180000 }, () => {
     assert.equal(document.querySelector('.ai-recording-bar'), null);
     const textarea = document.querySelector('.ai-composer textarea');
     assert.equal(document.querySelector('[aria-label="优化提问"]'), null);
+    assert.equal(document.querySelector('[aria-label="优化提示词"]'), null);
+    assert.equal(document.querySelector('[aria-label="润色提示词"]'), null);
     await type(api, textarea, '报销怎么走');
-    const optimize = document.querySelector('[aria-label="优化提问"]');
-    assert.ok(optimize);
-    assert.equal(optimize.getAttribute('title'), '优化提问');
-    await click(api, optimize);
-    assert.ok(document.querySelector('.ai-optimize.is-loading, .ai-optimize-spinner'));
-    await api.act(async () => { await new Promise((resolve) => setTimeout(resolve, 900)); });
-    assert.equal(document.querySelector('.ai-composer textarea')?.value, '报销怎么走？请按当前可见知识说明，并列出依据。');
-    assert.ok(document.querySelector('.ai-restore-prompt'));
-    await click(api, document.querySelector('.ai-restore-prompt'));
+    assert.equal(document.querySelector('[aria-label="优化提问"]'), null);
+    assert.equal(document.querySelector('[aria-label="优化提示词"]'), null);
+    assert.equal(document.querySelector('[aria-label="润色提示词"]'), null);
+    assert.equal(document.querySelector('.ai-optimize, .ai-restore-prompt'), null);
+    assert.equal( (document.body.textContent||'').includes('还原原文'), false);
     assert.equal(document.querySelector('.ai-composer textarea')?.value, '报销怎么走');
-    assert.equal(document.querySelector('.ai-restore-prompt'), null);
     await click(api, document.querySelector('[aria-label="选择模型"]'));
     const models = document.querySelector('[aria-label="选择模型"][role="listbox"], [role="listbox"][aria-label="选择模型"]');
     assert.ok(models);

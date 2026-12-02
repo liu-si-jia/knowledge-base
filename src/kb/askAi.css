@@ -171,9 +171,6 @@
 .ai-model-menu .ai-model-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:400;text-align:left}
 .ai-model-menu .ai-model-check{flex:0 0 16px;width:16px;height:16px;display:flex;align-items:center;justify-content:center;color:#1d4fad}
 .ai-model-menu .ai-model-check svg{display:block;width:16px;height:16px}
-.ai-optimize{width:28px;height:28px;padding:0;border:0;border-radius:7px;background:transparent;color:#6a73e0;display:grid;place-items:center}
-.ai-optimize:hover{background:#eef0ff}
-.ai-optimize-spinner{width:14px;height:14px;border:2px solid #d7daf5;border-top-color:#6a73e0;border-radius:50%;animation:ai-spin .7s linear infinite}
 @keyframes ai-spin{to{transform:rotate(360deg)}}
 .ai-recording-bar{height:64px;min-height:64px;padding:0 12px 0 16px;border:0;border-radius:18px;background:#2a2f36;color:#fff;display:flex;align-items:center;gap:10px;box-shadow:0 10px 30px rgba(28,42,64,.11)}
 .ai-waveform{flex:1;min-width:0;height:32px;overflow:hidden;display:flex;align-items:center;justify-content:flex-start;gap:3px}
@@ -211,7 +208,7 @@
 }
 @media(prefers-reduced-motion:reduce){
   .ai-waveform i{animation:none;transition:none;transform:scaleY(var(--ai-wave-scale,1))}
-  .ai-optimize-spinner,.ai-prompt-card{animation:none;transition:none}
+  .ai-prompt-card{animation:none;transition:none}
 }
 
 /* Beat legacy composer button/layout rules in styles.css without editing unrelated pages. */
@@ -350,13 +347,6 @@
   background:#e3edff !important;
   color:#1d5bd6 !important;
   box-shadow:inset 0 0 0 1px #c5d7fb;
-}
-.knowledge-ai-workspace .ai-optimize{
-  width:28px !important;
-  height:28px !important;
-  border-radius:7px !important;
-  background:transparent !important;
-  color:#6a73e0 !important;
 }
 .knowledge-ai-workspace .ai-model-trigger{
   width:auto !important;
@@ -986,19 +976,6 @@
   font-size:13px;
 }
 .knowledge-ai-workspace .ai-confirm-name input::placeholder{color:#9096a0}
-.knowledge-ai-workspace .ai-restore-prompt{
-  height:28px !important;
-  padding:0 8px !important;
-  border:0;
-  border-radius:7px !important;
-  background:transparent !important;
-  color:#5c6169 !important;
-  font-size:12px !important;
-  font-weight:400;
-  width:auto !important;
-  white-space:nowrap;
-}
-.knowledge-ai-workspace .ai-restore-prompt:hover{background:#f1f4f8 !important;color:#26282d !important}
 .knowledge-ai-workspace .ai-composer .send-tools .send:disabled,
 .knowledge-ai-workspace .ai-composer .send-tools .send:disabled:hover{
   background:#E8EBF0 !important;
