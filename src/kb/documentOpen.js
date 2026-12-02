@@ -25,7 +25,7 @@ export function previewHashUrl(hash) {
  */
 export function openStoredContent(state, id, userId, {
   go,
-  openWindow = (url, target, features) => window.open(url, target, features),
+  openWindow = (url, target) => window.open(url, target),
   onBlocked,
 } = {}) {
   const node = state.nodes.find((item) => item.id === id);
@@ -34,7 +34,14 @@ export function openStoredContent(state, id, userId, {
     return { kind: 'folder' };
   }
   const url = previewHashUrl(documentPageHash(state, node, userId));
-  const tab = openWindow(url, '_blank', 'noopener,noreferrer');
-  if (!tab) onBlocked?.(url);
-  return { kind: 'file', url, opened: !!tab };
+  // Do not pass 'noopener' as a window.open feature: Chromium then returns
+  // null even when the tab actually opened, which falsely triggered the
+  // blocked-popup notice. Sever opener after a successful open instead.
+  const tab = openWindow(url, '_blank');
+  if (!tab) {
+    onBlocked?.(url);
+    return { kind: 'file', url, opened: false };
+  }
+  try { tab.opener = null; } catch { /* ignore environments that freeze opener */ }
+  return { kind: 'file', url, opened: true };
 }
