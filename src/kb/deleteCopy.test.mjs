@@ -124,7 +124,7 @@ test.describe('删除确认与编辑顶栏界面', { timeout: 180000 }, () => {
     assert.equal(dialog.querySelector('p')?.textContent, '该内容将移入回收站，之后可在回收站恢复。');
   });
 
-  test('文档顶栏只保留返回、文件名区、保存状态和时间、AI 与更多，编辑操作仍在', async () => {
+  test('文档顶栏只保留图标、文件名、保存状态和时间、AI 与更多，编辑操作仍在', async () => {
     const document = await mount('#/doc/doc-note?view=personal');
     const bar = document.querySelector('.document-chrome-bar');
     assert.ok(bar);
@@ -132,7 +132,8 @@ test.describe('删除确认与编辑顶栏界面', { timeout: 180000 }, () => {
     assert.equal(bar.textContent.includes('原型演示 · 切换身份'), false);
     assert.equal([...bar.querySelectorAll('button')].some(button => button.textContent.trim() === '设置'), false);
     assert.equal(bar.querySelector('.avatar, .document-chrome-settings'), null);
-    assert.match(bar.textContent, /返回/);
+    assert.equal(bar.querySelector('.knowledge-doc-back'), null);
+    assert.equal(/返回\s/.test(bar.textContent) || bar.textContent.includes('返回知识库'), false);
     assert.match(bar.textContent, /本周要整理的口径/);
     assert.ok(bar.querySelector('.new-saved-status'));
     assert.ok(bar.querySelector('[aria-label="问 AI"]'));

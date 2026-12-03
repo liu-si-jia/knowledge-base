@@ -28,8 +28,6 @@ import PinnedLibraries from './PinnedLibraries.jsx';
 import HomeDisplaySettings from './HomeDisplaySettings.jsx';
 import { homeColumns } from './homeDisplay.js';
 import { homeEntries, recentVisits, visitContent, toggleNodePin, isContentPinned } from './personalization.js';
-import OverlayNotice from './OverlayNotice.jsx';
-import { ONLYOFFICE_OVERLAY_KEY } from './sessionOverlay.js';
 import AskPage from './AskPage.jsx';
 import { scrollDocumentAiToLatestTurn } from './documentAiScroll.js';
 import { openStoredContent } from './documentOpen.js';
@@ -50,7 +48,7 @@ import UploadedFilePreview from "./UploadedFilePreview.jsx";
 import DocumentTitle from "./DocumentTitle.jsx";
 import SimpleContentEditor from "./SimpleContentEditor.jsx";
 import { useDocumentPanel, documentOutline, documentSections, scrollDocumentSection } from './documentInteractions.js';
-import { DocumentKnowledgePicker, knowledgePool, availableKnowledgeSelection } from './DocumentAIControls.jsx';
+import { knowledgePool } from './DocumentAIControls.jsx';
 import DocumentSelectionToolbar from './DocumentSelectionToolbar.jsx';
 import './documentInteractions.css';
 import { LibraryPage, SpaceDetail } from "./LibraryViews.jsx";
@@ -466,7 +464,6 @@ function DocumentPage({ navigationGuard, state, update, userId, nodeId, startEdi
   const baseBody = useRef(readDocumentDraft(userId,nodeId)?.baseBody??node?.body??"");
   const [aiOpen, setAiOpen] = useState(true);
   const [question, setQuestion] = useState("");
-  const [knowledge,setKnowledge]=useState({mode:'doc',items:[]});
   const [documentAttachments,setDocumentAttachments]=useState([]),[selectedQuote,setSelectedQuote]=useState(null),[selectionToolbar,setSelectionToolbar]=useState(null),[overviewOpen,setOverviewOpen]=useState(true),[outlineActive,setOutlineActive]=useState('doc-body'),[activeSlide,setActiveSlide]=useState(0);
   const questionInputRef=useRef(null);
   const panel=useDocumentPanel(nodeId,role.view&&aiOpen);
@@ -497,12 +494,11 @@ function DocumentPage({ navigationGuard, state, update, userId, nodeId, startEdi
   },[editing,draft,nodeId,userId,role.view,isNewDraft]);
   useEffect(() => { if (!editing) { setDraft(node?.body || ""); baseBody.current = node?.body || ""; } }, [node?.body, editing]);
   useEffect(() => { const guard = event => { if (editing && (isNewDraft||draft !== baseBody.current)) { event.preventDefault(); event.returnValue = ""; } }; window.addEventListener("beforeunload", guard); return () => window.removeEventListener("beforeunload", guard); }, [editing, draft,isNewDraft]);
-  useEffect(()=>{setKnowledge({mode:'doc',items:[]});setDocumentAttachments([]);setSelectedQuote(null);setSelectionToolbar(null);setOverviewOpen(true);setOutlineActive('doc-body');setActiveSlide(0);setQuestion('');setMessages([]);},[nodeId,userId]);
+  useEffect(()=>{setDocumentAttachments([]);setSelectedQuote(null);setSelectionToolbar(null);setOverviewOpen(true);setOutlineActive('doc-body');setActiveSlide(0);setQuestion('');setMessages([]);},[nodeId,userId]);
   useEffect(()=>{
-    setKnowledge(current=>{if(current.mode!=='selection')return current;const valid=availableKnowledgeSelection(state,userId,current.items);return valid.length===current.items.length?current:{mode:'selection',items:valid};});
     if(!role.view){setSelectedQuote(null);setSelectionToolbar(null);}
   },[state,userId,nodeId]);
-  if (!node || !can(role, "view")) return <div className="knowledge-doc-shell"><a className="knowledge-doc-back" href="#/home">返回知识库</a><Empty title="看不到这篇文档" body="它可能已删除，或当前身份没有权限。" /></div>;
+  if (!node || !can(role, "view")) return <div className="knowledge-doc-shell"><Empty title="看不到这篇文档" body="它可能已删除，或当前身份没有权限。" /></div>;
   const view = validView(state, space, userId, origin);
   const backUrl = spaceUrl(space.id, view, node.parentId);
   const editable = can(role, "edit") && node.format !== 'file';
@@ -545,30 +541,27 @@ function DocumentPage({ navigationGuard, state, update, userId, nodeId, startEdi
     const text=(value??question).trim();if(!text)return;
     const latest=loadState(),current=latest.nodes.find(n=>n.id===node.id);
     if(latest.viewAs!==userId||!contentRights(latest,current,userId).view){say('当前文档已不可访问，请重新打开');return;}
-    if(knowledge.mode==='selection'&&(!knowledge.items.length||availableKnowledgeSelection(latest,userId,knowledge.items).length!==knowledge.items.length)){say('所选知识已不可用，请重新选择知识范围');return;}
-    const pool=knowledgePool(latest,userId,current,knowledge);
+    const pool=knowledgePool(latest,userId,current,{mode:'doc',items:[]});
     if(selectedQuote&&!pool.some(n=>n.id===node.id))pool.unshift(current);
     const answer=selectedQuote&&/改写|润色|重写|优化/.test(text)?{...rewriteSuggestion(selectedQuote.text),citations:[{id:current.id,name:current.name}],note:`已引用 ${current.name}`}:mockAnswer(latest,userId,pool,text,current);
     setMessages(items=>[...items,{question:text,quote:selectedQuote?.text||'',attachments:documentAttachments.map(file=>file.name),answer}]);setQuestion('');setSelectionToolbar(null);setAiOpen(true);setOverviewOpen(false);
   };
-  const freshConversation=()=>{setMessages([]);setQuestion('');setSelectedQuote(null);setSelectionToolbar(null);setDocumentAttachments([]);setKnowledge({mode:'doc',items:[]});setOverviewOpen(true);};
+  const freshConversation=()=>{setMessages([]);setQuestion('');setSelectedQuote(null);setSelectionToolbar(null);setDocumentAttachments([]);setOverviewOpen(true);};
   const plainText = contentText(node, editing ? draft : node.body);
   const paragraphs=plainText.split(/\r?\n/).filter(line=>line.trim());
   const outline=documentOutline(node,editing?draft:node.body||'').filter(item=>!editing||!item.id.startsWith('doc-section-')),sections=documentSections(node,editing?draft:node.body||'');
   const jumpTo=item=>{if(item.slide!==undefined)setActiveSlide(item.slide);setOutlineActive(item.key||item.id);requestAnimationFrame(()=>scrollDocumentSection(bodyElement.current?.closest('.document-scroll-area'),bodyElement.current?.querySelector(`[id="${item.id==='doc-body'&&!editing&&!['sheet','slides','file'].includes(node.format)&&paragraphs.length<=1?'doc-summary':item.id}"]`)));};
   return <div className="knowledge-doc-shell">
     <header className="document-window-bar document-chrome-bar">
-        <a className="knowledge-doc-back" title={space?.name||'知识库'} onClick={event => { if (editing && (isNewDraft||draft !== baseBody.current)) { event.preventDefault(); setLeave("back"); } }} href={`#${backUrl}`}><CaretRight size={17}/><span>返回 {space?.name || "知识库"}</span></a>
         <div className="document-window-title"><ContentIcon node={node} size={20} /><DocumentTitle key={node.id} state={state} node={node} userId={userId} update={update} editable={role.edit}/></div>
         <div className="document-window-actions">
           <span className="new-saved-status" role="status">{isNewDraft?"新建草稿 · 首次保存后生效":editing ? draft !== baseBody.current ? "有未保存修改" : "编辑中" : "已保存"}</span><span>{formatTime(node.updatedAt)}</span>
           {editing && <><button type="button" onClick={() => isNewDraft||draft !== baseBody.current ? setLeave("cancel") : discard()}>{isNewDraft?'放弃新建':'取消编辑'}</button><button type="button" onClick={save}>保存</button></>}
           <button type="button" aria-label="问 AI" onClick={() => setAiOpen(v=>!v)}><Sparkle size={18} />AI</button>
-          <FileMenu state={state} node={node} userId={userId} context="document" editing={editing} onAction={(action,item)=>{if(action==='edit')startEdit();else if(action==='ai'){setKnowledge({mode:'doc',items:[]});setAiOpen(true);}else onAction(action,item);}}/>
+          <FileMenu state={state} node={node} userId={userId} context="document" editing={editing} onAction={(action,item)=>{if(action==='edit')startEdit();else if(action==='ai'){setAiOpen(true);}else onAction(action,item);}}/>
         </div>
     </header>
     <main className="standalone-document-page document-editor-area">
-      <OverlayNotice storageKey={ONLYOFFICE_OVERLAY_KEY} title="OnlyOffice 区域" className="onlyoffice-overlay"/>
       {recoveredDraft&&editing&&<p className="draft-recovered-note" role="status">已恢复本标签页未保存的草稿，请核对后保存。</p>}
       {saveError && <p className="new-document-error" role="alert">{saveError}</p>}
       <div className={`document-format-toolbar ${toolbarCollapsed&&node.format!=='file' ? "collapsed" : ""}`} role="toolbar" aria-label="文档编辑工具栏">
@@ -592,7 +585,6 @@ function DocumentPage({ navigationGuard, state, update, userId, nodeId, startEdi
           <nav>{outline.map(item=><button type="button" key={item.key||item.id} className={`${outlineActive===(item.key||item.id)?'active':''} ${item.id.startsWith('doc-section')?'is-subsection':''}`} title={item.label} onClick={()=>jumpTo(item)}>{item.label}</button>)}<button type="button" className={outlineActive==='doc-permissions'?'active':''} onClick={()=>jumpTo({id:'doc-permissions'})}>权限说明</button></nav>
         </aside>
         <section className="document-scroll-area">
-          {!aiOpen && <button className="document-ai-open-button" type="button" aria-label="打开 AI 面板" onClick={() => setAiOpen(true)}><Sparkle size={22} weight="fill" /></button>}
           <article ref={bodyElement} className="document-sheet" onMouseUp={captureSelection}>
             <h1>{node.name}</h1>
             <div id="doc-permissions" className="document-meta"><UserCircle size={18} />{memberName(state, responsibleId(node))} · {responsibleId(node) === userId ? "所有者" : roleLabel(role)}<span /><Clock size={18} />{formatTime(node.updatedAt)}{node.permissionMode==='custom'?" · 自定义权限":" · 继承权限"}</div>
@@ -604,14 +596,14 @@ function DocumentPage({ navigationGuard, state, update, userId, nodeId, startEdi
           <div className="document-ai-resize-handle" role="separator" tabIndex={0} aria-label="调整 AI 面板宽度" aria-orientation="vertical" aria-valuemin={280} aria-valuemax={panel.maximum} aria-valuenow={panel.width} onPointerDown={panel.startResize} onKeyDown={panel.resizeKey}/>
           <header className="document-ai-header"><strong><Sparkle size={18} weight="fill"/>问AI</strong><div><button type="button" aria-label="新建对话" onClick={freshConversation}><Plus size={19}/></button><button type="button" aria-label="关闭 AI 面板" onClick={()=>setAiOpen(false)}><X size={19}/></button></div></header>
           <div ref={conversationRef} className="conversation-scroll document-ai-conversation-scroll"><article className="conversation-body">
-            <section className="document-ai-overview"><button className="document-ai-section-title" type="button" aria-expanded={overviewOpen} onClick={()=>setOverviewOpen(open=>!open)}><span>知识概览<Sparkle size={13} weight="fill"/></span><CaretDown size={16} className={overviewOpen?'':'closed'}/></button>{overviewOpen&&<><p>可以围绕<strong>{node.name}</strong>提问，也可选择其他有权查看的知识。</p><div className="document-ai-actions"><button type="button" onClick={()=>ask('请总结这篇文档')}><FileText size={16} weight="fill"/>总结这篇文档</button><button type="button" onClick={()=>ask('请根据这篇文档整理一份演示提纲')}><ProjectorScreenChart size={16} weight="fill"/>整理演示提纲</button><button type="button" onClick={()=>ask('请按层级梳理这篇文档的主要内容')}><ChartBar size={16} weight="fill"/>梳理文档结构</button><button type="button" onClick={()=>ask('请把这篇文档的关键信息用要点说明清楚')}><BookBookmark size={16} weight="fill"/>提炼关键要点</button></div><div className="document-ai-related"><span>相关知识</span><button type="button"><FileText size={16}/>{node.name}</button></div></>}</section>
+            <section className="document-ai-overview"><button className="document-ai-section-title" type="button" aria-expanded={overviewOpen} onClick={()=>setOverviewOpen(open=>!open)}><span>知识概览<Sparkle size={13} weight="fill"/></span><CaretDown size={16} className={overviewOpen?'':'closed'}/></button>{overviewOpen&&<><p>可以围绕<strong>{node.name}</strong>提问。</p><div className="document-ai-actions"><button type="button" onClick={()=>ask('请总结这篇文档')}><FileText size={16} weight="fill"/>总结这篇文档</button><button type="button" onClick={()=>ask('请根据这篇文档整理一份演示提纲')}><ProjectorScreenChart size={16} weight="fill"/>整理演示提纲</button><button type="button" onClick={()=>ask('请按层级梳理这篇文档的主要内容')}><ChartBar size={16} weight="fill"/>梳理文档结构</button><button type="button" onClick={()=>ask('请把这篇文档的关键信息用要点说明清楚')}><BookBookmark size={16} weight="fill"/>提炼关键要点</button></div><div className="document-ai-related"><span>相关知识</span><button type="button"><FileText size={16}/>{node.name}</button></div></>}</section>
             {messages.map((item, index) => <div key={index}><div className="question-bubble">{item.quote&&<span className="doc-message-quote">{item.quote}</span>}{item.question}{!!item.attachments?.length&&<div className="doc-message-context">{item.attachments.filter(Boolean).join(' · ')}</div>}</div><div className="answer-block"><div className="answer-brand"><span><Robot size={18} /></span><div><strong>知识库助手</strong><small>{assistantNote(item.answer)}</small></div></div><p>{answerAllowed(state, userId, item.answer) ? item.answer.text : "来源权限已变化，此回答暂不可查看。"}</p><div className="kb-citations">{item.answer.citations.filter(cite => can(nodeRole(state, state.nodes.find(n => n.id === cite.id), userId), "view")).map((cite) => <button key={cite.id} type="button" onClick={() => onOpen(cite.id)}><Copy size={14} />{cite.name}</button>)}</div></div></div>)}
             {!messages.length && <div className="document-ai-empty"><Robot size={28} /><strong>针对当前文档提问</strong><p>试试问文档标题，命中问答时会返回原文。</p></div>}
           </article></div>
           <div className="composer conversation-composer document-ai-system-composer doc-interactive-composer">
             {(selectedQuote||documentAttachments.length>0)&&<div className="doc-composer-context">{selectedQuote&&<div className="doc-selection-quote" aria-label="引用的文档内容"><span>{selectedQuote.text}</span><button type="button" aria-label="移除引用内容" onClick={()=>{setSelectedQuote(null);setSelectionToolbar(null);}}><X size={12}/></button></div>}{!!documentAttachments.length&&<div className="doc-ai-attachments" aria-label="本地附件">{documentAttachments.map(file=><div className="doc-ai-attachment" key={`${file.name}:${file.size}:${file.lastModified}`}><FileText size={18}/><span><strong title={file.name}>{file.name}</strong><small>{file.size<1024?`${file.size} B`:`${(file.size/1024).toFixed(1)} KB`}</small></span><button type="button" aria-label={`移除附件 ${file.name}`} onClick={()=>setDocumentAttachments(files=>files.filter(item=>item!==file))}><X size={12}/></button></div>)}</div>}</div>}
             <textarea ref={questionInputRef} value={question} onChange={event=>setQuestion(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();ask();}}} placeholder="围绕文档提问，或选中正文引用"/>
-            <div className="composer-bottom"><div className="composer-tools"><DocumentKnowledgePicker state={state} userId={userId} node={node} value={knowledge} onChange={setKnowledge} attachments={documentAttachments} onAttachmentsChange={setDocumentAttachments} onNotice={say}/></div><div className="send-tools"><button type="button" className="send" aria-label="发送" disabled={!question.trim()} onClick={()=>ask()}><ArrowUp size={22} weight="bold"/></button></div></div>
+            <div className="composer-bottom"><div className="composer-tools"></div><div className="send-tools"><button type="button" className="send" aria-label="发送" disabled={!question.trim()} onClick={()=>ask()}><ArrowUp size={22} weight="bold"/></button></div></div>
           </div>
           <p className="ai-content-disclaimer">{ASK_DISCLAIMER}</p>
         </aside>}
