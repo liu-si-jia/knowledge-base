@@ -24,6 +24,7 @@ function installBrowser() {
     }
   };
   window.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  window.matchMedia = (query) => ({ matches: String(query).includes('prefers-reduced-motion: reduce'), media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent() { return false; } });
   window.IS_REACT_ACT_ENVIRONMENT = true;
   window.HTMLElement.prototype.scrollIntoView = () => {};
   window.open = () => null;
@@ -367,16 +368,19 @@ test.describe('问AI八项展示与交互', { timeout: 180000 }, () => {
     assert.match(document.querySelector('[aria-label="选择模型"]')?.textContent || '', /Hy4-Flash/);
   });
 
-  test('文档问AI入口改为推荐提问，不再出现技能或专家，也不扩展新的问AI输入能力', async () => {
+  test('文档问AI入口改为猜您想问胶囊，不再出现技能或专家，也不扩展新的问AI输入能力', async () => {
     const document = await mount('#/doc/doc-faq?view=shared');
     assert.equal(document.querySelector('.doc-capability-picker, .capability-trigger, [aria-label="技能"]'), null);
-    const actions = [...document.querySelectorAll('.document-ai-actions button')].map((button) => button.textContent.replace(/\s+/g, ''));
-    assert.deepEqual(actions, ['总结这篇文档', '整理演示提纲', '梳理文档结构', '提炼关键要点']);
-    await click(api, [...document.querySelectorAll('.document-ai-actions button')].find((button) => button.textContent.includes('梳理文档结构')));
-    assert.match(document.querySelector('.question-bubble')?.textContent || '', /请按层级梳理这篇文档的主要内容/);
+    assert.equal(document.querySelector('.document-ai-actions'), null);
+    const capsules = [...document.querySelectorAll('.document-ai-capsule')].map((button) => button.textContent.replace(/\s+/g, ''));
+    assert.equal(capsules.length, 5);
+    assert.equal(capsules[0], '差旅报销需要准备哪些材料？');
+    await click(api, document.querySelectorAll('.document-ai-capsule')[2]);
+    assert.match(document.querySelector('.question-bubble')?.textContent || '', /报销需要谁来确认？/);
     assert.equal((document.querySelector('.question-bubble')?.textContent || '').includes('帮我写作'), false);
     assert.equal(document.querySelector('[aria-label="输入设置"]'), null);
     assert.equal(document.querySelector('[aria-label="选择模型"]'), null);
     assert.equal(document.querySelector('[aria-label="已选技能"], .doc-skill-chips'), null);
   });
+
 });

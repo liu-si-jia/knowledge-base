@@ -32,6 +32,7 @@ function installBrowser() {
     }
   };
   window.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  window.matchMedia = (query) => ({ matches: String(query).includes('prefers-reduced-motion: reduce'), media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent() { return false; } });
   window.IS_REACT_ACT_ENVIRONMENT = true;
   window.HTMLElement.prototype.scrollIntoView = () => {};
   window.open = () => null;
@@ -183,27 +184,22 @@ test.describe('问AI欢迎区方案 A', { timeout: 180000 }, () => {
     assert.equal(document.querySelector('.ai-user-chip.is-skill'), null);
   });
 
-  test('文档问 AI 四个入口点即发出对应问句，面板没有技能', async () => {
+  test('文档问 AI 胶囊点即发出对应问句，面板没有技能', async () => {
     const document = await mount('#/doc/doc-faq?view=shared');
     assert.equal(document.querySelector('.doc-capability-picker, .capability-trigger, [aria-label="技能"], [aria-label="已选技能"]'), null);
-    const expected = [
-      ['总结这篇文档', '请总结这篇文档'],
-      ['整理演示提纲', '请根据这篇文档整理一份演示提纲'],
-      ['梳理文档结构', '请按层级梳理这篇文档的主要内容'],
-      ['提炼关键要点', '请把这篇文档的关键信息用要点说明清楚'],
-    ];
-    assert.deepEqual(
-      [...document.querySelectorAll('.document-ai-actions button')].map((button) => button.textContent.replace(/\s+/g, '')),
-      expected.map(([label]) => label),
-    );
-    for (const [label, question] of expected) {
-      const fresh = [...document.querySelectorAll('[aria-label="新建对话"], [aria-label="新建会话"]')].find(Boolean);
-      if (document.querySelector('.question-bubble') && fresh) await click(api, fresh);
-      await click(api, [...document.querySelectorAll('.document-ai-actions button')].find((button) => button.textContent.includes(label)));
-      const bubbles = [...document.querySelectorAll('.question-bubble')].map((item) => item.textContent);
-      assert.equal(bubbles.includes(question), true, `missing ${question} in ${bubbles.join(' | ')}`);
-      assert.equal(document.querySelector('[aria-label="已选技能"], .doc-skill-chip, .ai-user-chip.is-skill'), null);
-      assert.equal(document.querySelector('.ai-welcome'), null);
-    }
+    const capsules = [...document.querySelectorAll('.document-ai-capsule')].map((button) => button.textContent.replace(/\s+/g, ''));
+    assert.deepEqual(capsules, [
+      '差旅报销需要准备哪些材料？',
+      '市内交通报销要留什么发票？',
+      '报销需要谁来确认？',
+      '电子发票可以用于哪些场景？',
+      '这篇文档的标准问答写了什么？',
+    ]);
+    await click(api, document.querySelectorAll('.document-ai-capsule')[0]);
+    const bubbles = [...document.querySelectorAll('.question-bubble')].map((item) => item.textContent);
+    assert.equal(bubbles.includes('差旅报销需要准备哪些材料？'), true, `missing capsule question in ${bubbles.join(' | ')}`);
+    assert.equal(document.querySelector('[aria-label="已选技能"], .doc-skill-chip, .ai-user-chip.is-skill'), null);
+    assert.equal(document.querySelector('.ai-welcome'), null);
   });
+
 });

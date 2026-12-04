@@ -29,9 +29,13 @@ import HomeDisplaySettings from './HomeDisplaySettings.jsx';
 import { homeColumns } from './homeDisplay.js';
 import { homeEntries, recentVisits, visitContent, toggleNodePin, isContentPinned } from './personalization.js';
 import AskPage from './AskPage.jsx';
-import { scrollDocumentAiToLatestTurn } from './documentAiScroll.js';
+import { applyDocumentAiDockClearance, latestDocumentAiRevealTarget, scrollDocumentAiToLatestTurn } from './documentAiScroll.js';
 import { openStoredContent } from './documentOpen.js';
 import { ASK_DISCLAIMER, mockAnswer, rewriteSuggestion } from './askAiAnswers.js';
+import { CAPSULE_READY_MS, DOC_PLACEHOLDER, STEP2_HIT, UNAUTHORIZED_EDIT, capsulesForDocument, documentDrawerAnswer, drawerReplyPhase, insertAfterSelectedText, prefersReducedMotion, replaceSelectedText, writingCardAnswer, writingCardPhase } from './documentAskAi.js';
+import DocumentAskReply from './DocumentAskReply.jsx';
+import DocumentSelectionLayer from './DocumentSelectionLayer.jsx';
+import './documentAskAi.css';
 import './refinements.css';
 import { useLocationDialog } from './LocationPicker.jsx';
 import { actionReason, favorites, setFavorite, batchPreflight, performBatch, sourceLocations } from './fileActions.js';
@@ -49,7 +53,6 @@ import DocumentTitle from "./DocumentTitle.jsx";
 import SimpleContentEditor from "./SimpleContentEditor.jsx";
 import { useDocumentPanel, documentOutline, documentSections, scrollDocumentSection } from './documentInteractions.js';
 import { knowledgePool } from './DocumentAIControls.jsx';
-import DocumentSelectionToolbar from './DocumentSelectionToolbar.jsx';
 import './documentInteractions.css';
 import { LibraryPage, SpaceDetail } from "./LibraryViews.jsx";
 import RelocateDialog from "./RelocateDialog.jsx";
@@ -464,13 +467,37 @@ function DocumentPage({ navigationGuard, state, update, userId, nodeId, startEdi
   const baseBody = useRef(readDocumentDraft(userId,nodeId)?.baseBody??node?.body??"");
   const [aiOpen, setAiOpen] = useState(true);
   const [question, setQuestion] = useState("");
-  const [documentAttachments,setDocumentAttachments]=useState([]),[selectedQuote,setSelectedQuote]=useState(null),[selectionToolbar,setSelectionToolbar]=useState(null),[overviewOpen,setOverviewOpen]=useState(true),[outlineActive,setOutlineActive]=useState('doc-body'),[activeSlide,setActiveSlide]=useState(0);
+  const [documentAttachments,setDocumentAttachments]=useState([]),[selectedQuote,setSelectedQuote]=useState(null),[selectionChrome,setSelectionChrome]=useState(null),[writingCard,setWritingCard]=useState(null),[outlineActive,setOutlineActive]=useState('doc-body'),[activeSlide,setActiveSlide]=useState(0),[now,setNow]=useState(()=>Date.now()),[capsuleStartedAt,setCapsuleStartedAt]=useState(()=>Date.now());
   const questionInputRef=useRef(null);
   const panel=useDocumentPanel(nodeId,role.view&&aiOpen);
   const bodyElement=useRef(null);
   const [messages, setMessages] = useState([]);
   const conversationRef=useRef(null);
-  useLayoutEffect(()=>{const root=conversationRef.current;if(!root||!messages.length)return;scrollDocumentAiToLatestTurn(root);},[messages]);
+  const composerDockRef=useRef(null);
+  const syncDocumentAiScroll=(reveal=true)=>{
+    const root=conversationRef.current,dock=composerDockRef.current;
+    if(!root)return;
+    applyDocumentAiDockClearance(root,dock);
+    if(!reveal||!messages.length)return;
+    scrollDocumentAiToLatestTurn(root,{dock,target:latestDocumentAiRevealTarget(root)});
+  };
+  const reducedMotionForScroll=prefersReducedMotion();
+  const latestRevealKey=messages.length?(()=>{const phase=drawerReplyPhase(messages[messages.length-1].startedAt,now,reducedMotionForScroll);return `${messages.length}:${phase.showAnswer?1:0}:${phase.showChips?1:0}`;})():'0';
+  useLayoutEffect(()=>{syncDocumentAiScroll(false);},[aiOpen,selectedQuote,documentAttachments,question]);
+  useLayoutEffect(()=>{if(aiOpen)syncDocumentAiScroll(true);},[messages,latestRevealKey,aiOpen]);
+  useEffect(()=>{
+    const root=conversationRef.current,dock=composerDockRef.current;
+    if(!root||!dock||typeof ResizeObserver==='undefined')return;
+    const observer=new ResizeObserver(()=>syncDocumentAiScroll(!!messages.length));
+    observer.observe(dock);
+    return()=>observer.disconnect();
+  },[aiOpen,messages.length]);
+  const reducedMotion=prefersReducedMotion();
+  const capsuleReady=reducedMotion||now-capsuleStartedAt>=CAPSULE_READY_MS;
+  const pendingReply=messages.some(item=>drawerReplyPhase(item.startedAt,now,reducedMotion).showChips===false);
+  const pendingCapsules=aiOpen&&!messages.length&&!reducedMotion&&now-capsuleStartedAt<CAPSULE_READY_MS;
+  const pendingCard=!!(writingCard&&writingCard.status!=='stopped'&&writingCardPhase(writingCard.startedAt,now,reducedMotion)==='generating');
+  useEffect(()=>{if(!pendingReply&&!pendingCapsules&&!pendingCard)return;const id=setInterval(()=>setNow(Date.now()),50);return()=>clearInterval(id);},[pendingReply,pendingCapsules,pendingCard]);
   const [toolbarCollapsed, setToolbarCollapsed] = useState(false);
   useEffect(()=>{
     const record=()=>{if(document.visibilityState!=='visible')return;try{const latest=loadState(),current=latest.nodes.find(n=>n.id===nodeId);if(latest.viewAs===userId&&contentRights(latest,current,userId).view)update(s=>visitContent(s,nodeId,userId));}catch{/* Reading remains available if recording a visit fails. */}};
@@ -494,9 +521,9 @@ function DocumentPage({ navigationGuard, state, update, userId, nodeId, startEdi
   },[editing,draft,nodeId,userId,role.view,isNewDraft]);
   useEffect(() => { if (!editing) { setDraft(node?.body || ""); baseBody.current = node?.body || ""; } }, [node?.body, editing]);
   useEffect(() => { const guard = event => { if (editing && (isNewDraft||draft !== baseBody.current)) { event.preventDefault(); event.returnValue = ""; } }; window.addEventListener("beforeunload", guard); return () => window.removeEventListener("beforeunload", guard); }, [editing, draft,isNewDraft]);
-  useEffect(()=>{setDocumentAttachments([]);setSelectedQuote(null);setSelectionToolbar(null);setOverviewOpen(true);setOutlineActive('doc-body');setActiveSlide(0);setQuestion('');setMessages([]);},[nodeId,userId]);
+  useEffect(()=>{setDocumentAttachments([]);setSelectedQuote(null);setSelectionChrome(null);setWritingCard(null);setOutlineActive('doc-body');setActiveSlide(0);setQuestion('');setMessages([]);setCapsuleStartedAt(Date.now());setNow(Date.now());},[nodeId,userId]);
   useEffect(()=>{
-    if(!role.view){setSelectedQuote(null);setSelectionToolbar(null);}
+    if(!role.view){setSelectedQuote(null);setSelectionChrome(null);if(!writingCard)setWritingCard(null);}
   },[state,userId,nodeId]);
   if (!node || !can(role, "view")) return <div className="knowledge-doc-shell"><Empty title="看不到这篇文档" body="它可能已删除，或当前身份没有权限。" /></div>;
   const view = validView(state, space, userId, origin);
@@ -521,32 +548,53 @@ function DocumentPage({ navigationGuard, state, update, userId, nodeId, startEdi
   const startEdit = () => { const latest=loadState(),current=latest.nodes.find(n=>n.id===node.id),reason=actionReason(latest,current,userId,"edit");if(reason){say(reason);return;}setDraft(current.body || ""); baseBody.current = current.body || ""; setEditing(true); setSaveError(""); };
   const continueNavigation=()=>{const target=leave==='back'?`#${backUrl}`:leave?.target;navigationGuard.current=null;setLeave(null);if(target)window.location.hash=target;};
   const captureSelection=event=>{
-    if(!role.view)return;
-    let text='',box,range;const field=event.target.closest?.('textarea,input');
-    if(field&&typeof field.selectionStart==='number'){
-      text=field.value.slice(field.selectionStart,field.selectionEnd);box=field.getBoundingClientRect();
+    if(!role.view||writingCard)return;
+    if(event.target.closest?.('.doc-selection-toolbar, .doc-selection-ask-popup, .doc-writing-result-card, .document-ai-panel, .document-outline, .document-window-bar, .document-format-toolbar, .document-status-bar'))return;
+    const fallbackBox=()=>({left:0,top:0,right:0,bottom:0,width:0,height:0});
+    const readBox=(value)=>{try{return value&&typeof value.getBoundingClientRect==='function'?value.getBoundingClientRect():fallbackBox();}catch{return fallbackBox();}};
+    let text='',box,range,field=event.target.closest?.('textarea,input'),start=-1,end=-1;
+    if(field&&bodyElement.current?.contains(field)&&typeof field.selectionStart==='number'){
+      start=field.selectionStart;end=field.selectionEnd;text=field.value.slice(start,end);box=readBox(field);
     }else{
       const selection=window.getSelection();if(!selection?.rangeCount||!bodyElement.current?.contains(selection.anchorNode)||!bodyElement.current?.contains(selection.focusNode))return;
-      text=selection.toString();range=selection.getRangeAt(0).cloneRange();box=range.getBoundingClientRect();
+      text=selection.toString();range=selection.getRangeAt(0).cloneRange();box=readBox(range);if(!box.width&&!box.height)box=readBox(bodyElement.current);
     }
-    if(!text.trim())return;
-    setSelectedQuote({nodeId:node.id,text});setAiOpen(true);
-    setSelectionToolbar({left:box.left+Math.min(box.width/2,180),top:box.bottom+8});
-    requestAnimationFrame(()=>{const current=field?.isConnected?field.getBoundingClientRect():range?.startContainer?.isConnected?range.getBoundingClientRect():null;if(current)setSelectionToolbar({left:current.left+Math.min(current.width/2,180),top:current.bottom+8});});
+    if(!text.trim()){setSelectionChrome(null);return;}
+    const rect={left:box.left,top:box.top,right:box.right,bottom:box.bottom,width:box.width,height:box.height};
+    setSelectionChrome({id:Date.now(),text,range,field,start,end,box:rect});
   };
   const copySelection=async()=>{
-    try{const latest=loadState();if(latest.viewAs!==userId||!contentRights(latest,latest.nodes.find(n=>n.id===selectedQuote?.nodeId),userId).download)throw Error('当前没有复制权限');if(!navigator.clipboard?.writeText)throw Error('浏览器暂不支持复制');await navigator.clipboard.writeText(selectedQuote.text);say('已复制选中文字');}catch(error){say(error.message);}
+    try{
+      const text=selectionChrome?.text||selectedQuote?.text||'';
+      const latest=loadState();
+      if(latest.viewAs!==userId||!contentRights(latest,latest.nodes.find(n=>n.id===node.id),userId).download)throw Error('当前没有复制权限');
+      if(!text)throw Error('当前没有可复制的选区');
+      if(!navigator.clipboard?.writeText)throw Error('浏览器暂不支持复制');
+      await navigator.clipboard.writeText(text);say('已复制选中文字');
+    }catch(error){say(error.message);}
   };
   const ask = value => {
     const text=(value??question).trim();if(!text)return;
     const latest=loadState(),current=latest.nodes.find(n=>n.id===node.id);
     if(latest.viewAs!==userId||!contentRights(latest,current,userId).view){say('当前文档已不可访问，请重新打开');return;}
-    const pool=knowledgePool(latest,userId,current,{mode:'doc',items:[]});
-    if(selectedQuote&&!pool.some(n=>n.id===node.id))pool.unshift(current);
-    const answer=selectedQuote&&/改写|润色|重写|优化/.test(text)?{...rewriteSuggestion(selectedQuote.text),citations:[{id:current.id,name:current.name}],note:`已引用 ${current.name}`}:mockAnswer(latest,userId,pool,text,current);
-    setMessages(items=>[...items,{question:text,quote:selectedQuote?.text||'',attachments:documentAttachments.map(file=>file.name),answer}]);setQuestion('');setSelectionToolbar(null);setAiOpen(true);setOverviewOpen(false);
+    const quote=selectedQuote?.text||'';
+    const answer=selectedQuote&&/改写|润色|重写|优化/.test(text)
+      ?{...rewriteSuggestion(selectedQuote.text),citations:[{id:current.id,name:current.name}],note:`已引用 ${current.name}`,outcome:'hit',step2Note:STEP2_HIT}
+      :documentDrawerAnswer(text,current);
+    setMessages(items=>[...items,{question:text,quote,attachments:documentAttachments.map(file=>file.name),answer,startedAt:Date.now()}]);
+    setQuestion('');setSelectedQuote(null);setSelectionChrome(null);setAiOpen(true);setNow(Date.now());
   };
-  const freshConversation=()=>{setMessages([]);setQuestion('');setSelectedQuote(null);setSelectionToolbar(null);setDocumentAttachments([]);setOverviewOpen(true);};
+  const applyWritingToBody=(mode,text)=>{
+    if(!writingCard)return;
+    if(!role.edit){setWritingCard(current=>current?{...current,error:UNAUTHORIZED_EDIT}:current);return;}
+    const source=editing?draft:(node.body||'');
+    const hint=typeof writingCard.start==='number'&&writingCard.start>=0?writingCard.start:-1;
+    const result=mode==='replace'?replaceSelectedText(source,writingCard.quote,text,hint):insertAfterSelectedText(source,writingCard.quote,text,hint);
+    if(!result.ok){setWritingCard(current=>current?{...current,error:UNAUTHORIZED_EDIT}:current);return;}
+    if(editing)setDraft(result.body);
+    else update(current=>({...current,nodes:current.nodes.map(item=>item.id===node.id?{...item,body:result.body,updatedAt:new Date().toISOString()}:item)}));
+    setWritingCard(null);window.getSelection()?.removeAllRanges?.();
+  };
   const plainText = contentText(node, editing ? draft : node.body);
   const paragraphs=plainText.split(/\r?\n/).filter(line=>line.trim());
   const outline=documentOutline(node,editing?draft:node.body||'').filter(item=>!editing||!item.id.startsWith('doc-section-')),sections=documentSections(node,editing?draft:node.body||'');
@@ -594,18 +642,19 @@ function DocumentPage({ navigationGuard, state, update, userId, nodeId, startEdi
         </section>
         {aiOpen&&<aside className={`document-ai-panel ${selectedQuote||documentAttachments.length?'has-ai-context':''}`} aria-label="AI 对话">
           <div className="document-ai-resize-handle" role="separator" tabIndex={0} aria-label="调整 AI 面板宽度" aria-orientation="vertical" aria-valuemin={280} aria-valuemax={panel.maximum} aria-valuenow={panel.width} onPointerDown={panel.startResize} onKeyDown={panel.resizeKey}/>
-          <header className="document-ai-header"><strong><Sparkle size={18} weight="fill"/>问AI</strong><div><button type="button" aria-label="新建对话" onClick={freshConversation}><Plus size={19}/></button><button type="button" aria-label="关闭 AI 面板" onClick={()=>setAiOpen(false)}><X size={19}/></button></div></header>
+          <header className="document-ai-header"><strong><Sparkle size={18} weight="fill"/>问AI</strong><div><button type="button" aria-label="关闭 AI 面板" onClick={()=>setAiOpen(false)}><X size={19}/></button></div></header>
           <div ref={conversationRef} className="conversation-scroll document-ai-conversation-scroll"><article className="conversation-body">
-            <section className="document-ai-overview"><button className="document-ai-section-title" type="button" aria-expanded={overviewOpen} onClick={()=>setOverviewOpen(open=>!open)}><span>知识概览<Sparkle size={13} weight="fill"/></span><CaretDown size={16} className={overviewOpen?'':'closed'}/></button>{overviewOpen&&<><p>可以围绕<strong>{node.name}</strong>提问。</p><div className="document-ai-actions"><button type="button" onClick={()=>ask('请总结这篇文档')}><FileText size={16} weight="fill"/>总结这篇文档</button><button type="button" onClick={()=>ask('请根据这篇文档整理一份演示提纲')}><ProjectorScreenChart size={16} weight="fill"/>整理演示提纲</button><button type="button" onClick={()=>ask('请按层级梳理这篇文档的主要内容')}><ChartBar size={16} weight="fill"/>梳理文档结构</button><button type="button" onClick={()=>ask('请把这篇文档的关键信息用要点说明清楚')}><BookBookmark size={16} weight="fill"/>提炼关键要点</button></div><div className="document-ai-related"><span>相关知识</span><button type="button"><FileText size={16}/>{node.name}</button></div></>}</section>
-            {messages.map((item, index) => <div key={index}><div className="question-bubble">{item.quote&&<span className="doc-message-quote">{item.quote}</span>}{item.question}{!!item.attachments?.length&&<div className="doc-message-context">{item.attachments.filter(Boolean).join(' · ')}</div>}</div><div className="answer-block"><div className="answer-brand"><span><Robot size={18} /></span><div><strong>知识库助手</strong><small>{assistantNote(item.answer)}</small></div></div><p>{answerAllowed(state, userId, item.answer) ? item.answer.text : "来源权限已变化，此回答暂不可查看。"}</p><div className="kb-citations">{item.answer.citations.filter(cite => can(nodeRole(state, state.nodes.find(n => n.id === cite.id), userId), "view")).map((cite) => <button key={cite.id} type="button" onClick={() => onOpen(cite.id)}><Copy size={14} />{cite.name}</button>)}</div></div></div>)}
-            {!messages.length && <div className="document-ai-empty"><Robot size={28} /><strong>针对当前文档提问</strong><p>试试问文档标题，命中问答时会返回原文。</p></div>}
+            {messages.map((item, index) => <div className="document-ai-turn" key={index}><div className="question-bubble">{item.quote?<span className="doc-message-quote">{item.quote}</span>:null}{item.question}{!!item.attachments?.length&&<div className="doc-message-context">{item.attachments.filter(Boolean).join(' · ')}</div>}</div><DocumentAskReply message={item} now={now} onOpen={onOpen} answerAllowed={answerAllowed} state={state} userId={userId}/></div>)}
+            {!messages.length && <section className="document-ai-guess" aria-label="猜您想问" aria-busy={!capsuleReady}><h2 className="document-ai-guess-title">猜您想问</h2>{capsuleReady?<div className="document-ai-capsules">{capsulesForDocument(node).map((item,index)=><button type="button" className={`document-ai-capsule${reducedMotion?'':' is-entering'}`} style={reducedMotion?undefined:{animationDelay:`${index*50}ms`}} key={item} onClick={()=>ask(item)}><span className="document-ai-capsule-label">{item}</span></button>)}</div>:<div className="document-ai-capsule-skeletons" aria-hidden="true"><span className="document-ai-skeleton"/><span className="document-ai-skeleton"/><span className="document-ai-skeleton"/><span className="document-ai-skeleton"/><span className="document-ai-skeleton"/></div>}</section>}
           </article></div>
-          <div className="composer conversation-composer document-ai-system-composer doc-interactive-composer">
-            {(selectedQuote||documentAttachments.length>0)&&<div className="doc-composer-context">{selectedQuote&&<div className="doc-selection-quote" aria-label="引用的文档内容"><span>{selectedQuote.text}</span><button type="button" aria-label="移除引用内容" onClick={()=>{setSelectedQuote(null);setSelectionToolbar(null);}}><X size={12}/></button></div>}{!!documentAttachments.length&&<div className="doc-ai-attachments" aria-label="本地附件">{documentAttachments.map(file=><div className="doc-ai-attachment" key={`${file.name}:${file.size}:${file.lastModified}`}><FileText size={18}/><span><strong title={file.name}>{file.name}</strong><small>{file.size<1024?`${file.size} B`:`${(file.size/1024).toFixed(1)} KB`}</small></span><button type="button" aria-label={`移除附件 ${file.name}`} onClick={()=>setDocumentAttachments(files=>files.filter(item=>item!==file))}><X size={12}/></button></div>)}</div>}</div>}
-            <textarea ref={questionInputRef} value={question} onChange={event=>setQuestion(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();ask();}}} placeholder="围绕文档提问，或选中正文引用"/>
+          <div className="document-ai-composer-dock" ref={composerDockRef}>
+            <div className="document-ai-file-tag" aria-label={`当前提问范围：${node.name}`} title={node.name}><ContentIcon node={node} size={16}/><span>{node.name}</span></div>
+            <div className="composer conversation-composer document-ai-system-composer doc-interactive-composer">
+            {(selectedQuote||documentAttachments.length>0)&&<div className="doc-composer-context">{selectedQuote&&<div className="doc-selection-quote" aria-label="引用的文档内容"><span>{selectedQuote.text}</span><button type="button" aria-label="移除引用内容" onClick={()=>setSelectedQuote(null)}><X size={12}/></button></div>}{!!documentAttachments.length&&<div className="doc-ai-attachments" aria-label="本地附件">{documentAttachments.map(file=><div className="doc-ai-attachment" key={`${file.name}:${file.size}:${file.lastModified}`}><FileText size={18}/><span><strong title={file.name}>{file.name}</strong><small>{file.size<1024?`${file.size} B`:`${(file.size/1024).toFixed(1)} KB`}</small></span><button type="button" aria-label={`移除附件 ${file.name}`} onClick={()=>setDocumentAttachments(files=>files.filter(item=>item!==file))}><X size={12}/></button></div>)}</div>}</div>}
+            <textarea ref={questionInputRef} value={question} onChange={event=>setQuestion(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();ask();}}} placeholder={DOC_PLACEHOLDER}/>
             <div className="composer-bottom"><div className="composer-tools"></div><div className="send-tools"><button type="button" className="send" aria-label="发送" disabled={!question.trim()} onClick={()=>ask()}><ArrowUp size={22} weight="bold"/></button></div></div>
           </div>
-          <p className="ai-content-disclaimer">{ASK_DISCLAIMER}</p>
+          </div>
         </aside>}
       </div>
       <footer className="document-status-bar" aria-label="文档状态栏">
@@ -613,7 +662,7 @@ function DocumentPage({ navigationGuard, state, update, userId, nodeId, startEdi
         <div className="document-status-right"><button type="button" aria-label="阅读视图"><Eye size={17} /></button><button className="active" type="button" aria-label="页面视图"><Note size={17} /></button><button type="button" aria-label="大纲视图"><List size={17} /></button><button type="button" aria-label="网页视图"><Globe size={17} /></button><button type="button" aria-label="编辑模式"><PencilLine size={17} /></button><button type="button" aria-label="适应窗口"><CornersOut size={17} /></button><button className="zoom-value" type="button">100%<CaretDown size={11} /></button><button type="button" aria-label="缩小">−</button><input aria-label="缩放比例" type="range" min="50" max="200" defaultValue="100" /><button type="button" aria-label="放大">＋</button><button type="button" aria-label="全屏"><ArrowsOutSimple size={17} /></button></div>
       </footer>
     </main>
-    {selectionToolbar&&selectedQuote&&<DocumentSelectionToolbar position={selectionToolbar} canCopy={role.download} onCopy={copySelection} onRewrite={()=>{setQuestion(current=>current||'请润色这段内容，保持原意。');setAiOpen(true);requestAnimationFrame(()=>requestAnimationFrame(()=>{const field=questionInputRef.current;if(!field)return;field.focus();const end=field.value.length;field.setSelectionRange(end,end);}));}} onClose={()=>setSelectionToolbar(null)}/>}
+    {(selectionChrome||writingCard)&&<DocumentSelectionLayer selection={writingCard?null:selectionChrome} writingCard={writingCard} canCopy={role.download} drawerOpen={aiOpen} sheet={bodyElement.current} now={now} onCopy={copySelection} onRewrite={()=>{if(!selectionChrome)return;setSelectedQuote({nodeId:node.id,text:selectionChrome.text});setQuestion(current=>current||'请润色这段内容，保持原意。');setAiOpen(true);setSelectionChrome(null);requestAnimationFrame(()=>requestAnimationFrame(()=>{const field=questionInputRef.current;if(!field)return;field.focus();const end=field.value.length;field.setSelectionRange(end,end);}));}} onDismissSelection={()=>setSelectionChrome(null)} onInsertToDialog={()=>{if(!selectionChrome)return;setSelectedQuote({nodeId:node.id,text:selectionChrome.text});setAiOpen(true);setSelectionChrome(null);requestAnimationFrame(()=>questionInputRef.current?.focus());}} onStartWriting={({question:askText,quote,range,field,start,end,box})=>{setWritingCard({status:'generating',question:askText,quote,range,field,start,end,box,node,startedAt:Date.now(),result:writingCardAnswer(askText,quote,node),error:''});setSelectionChrome(null);setNow(Date.now());}} onStopWriting={()=>setWritingCard(current=>current&&current.status!=='done'?{...current,status:'stopped'}:current)} onCloseWriting={()=>setWritingCard(null)} onReplace={(text)=>applyWritingToBody('replace',text)} onInsertIntoDoc={(text)=>applyWritingToBody('insert',text)}/>}
     {leave&&<DocumentLeaveDialog isNewDraft={isNewDraft} error={saveError} onClose={()=>setLeave(null)} onDiscard={()=>{if(isNewDraft)abandonNew();else{discard();continueNavigation();}}} onSave={()=>{if(save())continueNavigation();}}/>}
     {notice&&<KnowledgeNotice text={notice} onClose={onNoticeClose} onView={noticeAction?onNoticeView:undefined} onPause={onNoticePause}/>} 
   </div>;

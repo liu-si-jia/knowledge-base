@@ -121,6 +121,7 @@ function installBrowser() {
       this.port2 = { onmessage: null, postMessage: (data) => queueMicrotask(() => this.port1.onmessage?.({ data })), close() {}, start() {} };
     }
   };
+  window.matchMedia = (query) => ({ matches: String(query).includes('prefers-reduced-motion: reduce'), media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent() { return false; } });
   window.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
   window.IS_REACT_ACT_ENVIRONMENT = true;
   window.HTMLElement.prototype.scrollIntoView = () => {};
@@ -261,32 +262,32 @@ test.describe('问 AI 内容与体验增量', { timeout: 180000 }, () => {
     assert.equal([...back.querySelectorAll('.ai-history-item-open')].some((item) => item.textContent === '报销需要哪些材料？'), true);
   });
 
-  test('文档四个快捷入口回答结构不同，发出后概览收起，底栏统一', async () => {
+  test('文档页不再用四个快捷入口和底栏声明，手输归纳问句仍能给出不同结构', async () => {
     const document = await mount('#/doc/doc-faq?view=shared');
-    assert.equal(document.querySelector('.ai-content-disclaimer')?.textContent, ASK_DISCLAIMER);
-    assert.ok(document.querySelector('.document-ai-actions'));
+    const panel = document.querySelector('.document-ai-panel');
+    assert.equal((panel?.textContent || '').includes('内容由模拟回答生成，请核实来源。'), false);
+    assert.equal(document.querySelector('.document-ai-actions, [aria-label="新建对话"]'), null);
+    assert.ok(document.querySelector('.document-ai-guess'));
     const expected = [
-      ['总结这篇文档', /主要说明报销要准备哪些材料/],
-      ['整理演示提纲', /演示提纲：/],
-      ['梳理文档结构', /可以分成两层：/],
-      ['提炼关键要点', /关键要点：/],
+      ['请总结这篇文档', /主要说明报销要准备哪些材料/],
+      ['请根据这篇文档整理一份演示提纲', /演示提纲：/],
+      ['请按层级梳理这篇文档的主要内容', /可以分成两层：/],
+      ['请把这篇文档的关键信息用要点说明清楚', /关键要点：/],
     ];
     const answers = [];
     for (const [label, pattern] of expected) {
-      const fresh = document.querySelector('[aria-label="新建对话"]');
-      if (document.querySelector('.question-bubble') && fresh) await click(api, fresh);
-      assert.ok(document.querySelector('.document-ai-actions'), `overview should be open before ${label}`);
-      await click(api, [...document.querySelectorAll('.document-ai-actions button')].find((button) => button.textContent.includes(label)));
-      const text = [...document.querySelectorAll('.answer-block p')].at(-1)?.textContent || '';
+      const field = document.querySelector('.document-ai-system-composer textarea');
+      await type(api, field, label);
+      await click(api, document.querySelector('.document-ai-system-composer .send'));
+      const text = [...document.querySelectorAll('.document-ai-reply-body')].at(-1)?.textContent || '';
       assert.match(text, pattern);
       assert.equal(text.startsWith('模拟回答：'), false);
       answers.push(text);
-      assert.equal(document.querySelector('.document-ai-actions'), null);
-      assert.equal(document.querySelector('.document-ai-overview [aria-expanded="false"], .document-ai-section-title .closed, .document-ai-section-title'), document.querySelector('.document-ai-section-title'));
     }
     assert.equal(new Set(answers).size, 4);
     const small = [...document.querySelectorAll('.answer-brand small')].at(-1)?.textContent || '';
     assert.equal(small.includes('模拟回答'), false);
     assert.match(small, /已引用 报销需要哪些材料/);
   });
+
 });

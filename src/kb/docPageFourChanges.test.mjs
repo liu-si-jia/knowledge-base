@@ -23,6 +23,7 @@ function installBrowser() {
     }
   };
   window.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  window.matchMedia = (query) => ({ matches: String(query).includes('prefers-reduced-motion: reduce'), media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent() { return false; } });
   window.IS_REACT_ACT_ENVIRONMENT = true;
   window.HTMLElement.prototype.scrollIntoView = () => {};
   window.__opened = [];
@@ -132,11 +133,12 @@ test.describe('文档页四项调整', { timeout: 180000 }, () => {
     assert.equal((again.body.textContent || '').includes('继续查看'), false);
   });
 
-  test('文档页问 AI 已去掉选知识入口且概览只谈当前文档，#/ask 选知识仍在', async () => {
+  test('文档页问 AI 已去掉选知识入口，#/ask 选知识仍在', async () => {
     const document = await mount('#/doc/doc-faq?view=shared');
-    const overview = document.querySelector('.document-ai-overview')?.textContent.replace(/\s+/g, '') || '';
-    assert.equal(overview.includes('可以围绕报销需要哪些材料提问。'), true);
-    assert.equal(overview.includes('也可选择其他有权查看的知识'), false);
+    assert.equal(document.querySelector('.document-ai-overview, .document-ai-actions, .document-ai-related, .document-ai-empty'), null);
+    assert.equal((document.querySelector('.document-ai-panel')?.textContent || '').includes('可以围绕报销需要哪些材料提问。'), false);
+    assert.ok(document.querySelector('.document-ai-guess-title'));
+    assert.match(document.querySelector('.document-ai-guess-title')?.textContent || '', /猜您想问/);
     assert.equal(document.querySelector('[aria-label="指定知识范围"], .knowledge-trigger, .doc-knowledge-menu, .doc-knowledge-dialog'), null);
     const banned = ['当前知识库', '全部知识', '从知识库选择', '添加本地文件'];
     const text = document.body.textContent || '';
@@ -151,4 +153,5 @@ test.describe('文档页四项调整', { timeout: 180000 }, () => {
     const knowledge = ask.querySelector('[aria-label="选择知识库"]');
     assert.ok(knowledge, '#/ask 应仍有选择知识库入口');
   });
+
 });
