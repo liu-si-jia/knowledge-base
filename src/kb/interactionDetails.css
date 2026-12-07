@@ -12,7 +12,7 @@
 .library-wide-card>.knowledge-card-pin{width:32px;height:32px;top:11px;right:8px}
 .library-wide-card .knowledge-card-main>div{padding-right:34px}
 .library-wide-card .knowledge-card-main>div>.library-icon-visual{flex-shrink:0}
-.library-wide-card .knowledge-card-main strong,.library-wide-card .knowledge-card-main p{overflow-wrap:anywhere}
+.library-wide-card .knowledge-card-main strong{overflow-wrap:break-word;word-break:keep-all;line-break:strict}.library-wide-card .knowledge-card-main p{overflow-wrap:break-word;word-break:keep-all}
 .knowledge-product .pinned-library-row>.pin-drag-handle,.knowledge-product .pinned-library-row>.pin-remove{width:32px;height:32px;flex:0 0 32px}
 .knowledge-product .pinned-library-row>.pinned-library-open{overflow:hidden}
 .knowledge-product .pinned-library-open>.library-icon-visual{flex-shrink:0}

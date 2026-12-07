@@ -19,6 +19,15 @@ function activePersonalNodes(state, userId) {
   return state.nodes.filter((node) => node.spaceId === space.id && !node.deletedAt);
 }
 
+function ownedPersonalNodes(state, userId) {
+  const spaceIds = new Set(
+    state.spaces
+      .filter((space) => space.kind === 'personal' && !space.deletedAt && (space.ownerId === userId || space.responsibleId === userId))
+      .map((space) => space.id),
+  );
+  return state.nodes.filter((node) => spaceIds.has(node.spaceId) && !node.deletedAt);
+}
+
 function findByName(nodes, name) {
   const needle = String(name || '').trim();
   return nodes.find((node) => node.name === needle);
@@ -33,16 +42,33 @@ function libraryPath(space, folderName = '全部') {
   return `${space?.name || PERSONAL_NAME} / ${folderName}`;
 }
 
-function citedPersonal(knowledge = []) {
-  const personal = knowledge.find((item) => item.type === 'library' && item.id === PERSONAL_ID);
-  if (personal) return { spaceId: PERSONAL_ID, asked: true };
-  const otherPersonal = knowledge.find((item) => item.type === 'library' && item.id && item.id !== REVIEW_LIBRARY_ID);
-  if (otherPersonal) {
-    return { spaceId: otherPersonal.id, asked: true, nonPersonal: otherPersonal.id !== PERSONAL_ID && !String(otherPersonal.id).includes('personal') };
+function citedPersonal(knowledge = [], state) {
+  const libs = (knowledge || []).filter((item) => item.type === 'library' && item.id);
+  if (!libs.length) return { spaceId: PERSONAL_ID, asked: false };
+  for (const item of libs) {
+    if (item.id === PERSONAL_ID || item.id === REVIEW_LIBRARY_ID) {
+      return { spaceId: item.id, asked: true };
+    }
+    const space = state?.spaces?.find((entry) => entry.id === item.id && !entry.deletedAt);
+    if (space?.kind === 'personal') {
+      return { spaceId: item.id, asked: true };
+    }
   }
-  const anyLib = knowledge.find((item) => item.type === 'library');
-  if (anyLib) return { spaceId: anyLib.id, asked: true, nonPersonal: true };
-  return { spaceId: PERSONAL_ID, asked: false };
+  return { spaceId: libs[0].id, asked: true, nonPersonal: true };
+}
+
+function askWhichPersonalLibrary(baseTurn, state, userId, targetMeta) {
+  const options = state.spaces
+    .filter((item) => item.kind === 'personal' && !item.deletedAt && (item.ownerId === userId || item.responsibleId === userId))
+    .map((item) => ({ id: item.id, name: item.name }));
+  return baseTurn({
+    brandNote: '等待你确认',
+    body: targetMeta.nonPersonal
+      ? '写入哪个个人知识库？本轮只能写入个人库。'
+      : '写入哪个个人知识库？',
+    tools: [tool('propose-write', '需指定个人库', 'needs-confirm')],
+    askTargetLibrary: { options },
+  });
 }
 
 function tool(id, summary, status = 'queued') {
@@ -102,7 +128,7 @@ export function planAgentTurn(state, userId, question, knowledge = []) {
   const note = nodes.find((node) => node.name === '本周要整理的口径') || nodes.find((node) => node.id === 'doc-note');
   const folder = nodes.find((node) => node.name === '会议纪要' && node.type === 'folder');
   const temps = ['临时备忘甲', '临时备忘乙', '临时备忘丙'].map((name) => findByName(nodes, name)).filter(Boolean);
-  const targetMeta = citedPersonal(knowledge);
+  const targetMeta = citedPersonal(knowledge, state);
 
   if (!q) {
     return baseTurn({
@@ -524,7 +550,8 @@ export function planAgentTurn(state, userId, question, knowledge = []) {
   // Single delete
   if (/删除|删掉/.test(q) && !/永久|彻底|知识库|恢复/.test(q)) {
     const name = (q.match(/[「"]([^」"]+)[」"]/) || [])[1];
-    const target = (name && findByName(nodes, name)) || note;
+    const owned = ownedPersonalNodes(state, userId);
+    const target = (name && (findByName(owned, name) || findByName(nodes, name))) || note;
     if (!target) {
       return baseTurn({ brandNote: '未能完成操作', body: '没有找到要删除的内容。', tools: [tool('delete-nodes', '无对象', 'failed')] });
     }
@@ -601,11 +628,16 @@ export function planAgentTurn(state, userId, question, knowledge = []) {
 
   // File-type revise explanation path
   if (/文件型|覆盖原文件|PDF|PPT/.test(q) && /修订|写入|覆盖/.test(q)) {
+    if (!targetMeta.asked || targetMeta.nonPersonal) {
+      return askWhichPersonalLibrary(baseTurn, state, userId, targetMeta);
+    }
     const draftId = `draft-${Date.now()}`;
     const title = '会议纪要（结构化修订稿）';
     const summary = '将 PDF/PPT 修订为在线结构化文稿；确认后覆盖原件，原文件不再保留。';
     const body = '确认后，这篇结构化文稿将覆盖原文件「季度汇报.pdf」，原 PDF/PPT 不再保留。\n\n一、结论\n二、待办';
     const top = dedupTop3(state, userId, title, body);
+    const targetSpaceId = targetMeta.spaceId || space?.id || PERSONAL_ID;
+    const targetSpace = state.spaces.find((item) => item.id === targetSpaceId) || space;
     return baseTurn({
       brandNote: '等待你确认',
       body: '已生成结构化修订稿（待审）。本轮不预置 PDF 样例，可按提示理解覆盖规则。',
@@ -623,8 +655,8 @@ export function planAgentTurn(state, userId, question, knowledge = []) {
         expanded: false,
         source: { label: '对话修订（文件型说明）', excerpt: '无 PDF 样例时的文案演示路径' },
         dedup: top,
-        targetSpaceId: space?.id || PERSONAL_ID,
-        targetPath: libraryPath(space),
+        targetSpaceId,
+        targetPath: libraryPath(targetSpace),
         fileRevise: { fileName: '季度汇报.pdf' },
         rejectConfirm: false,
         feedbackOpen: false,
@@ -635,29 +667,10 @@ export function planAgentTurn(state, userId, question, knowledge = []) {
 
   // Propose write
   if (/写入|存档|沉淀|提议写入|整理.*进|保存到知识库/.test(q)) {
-    if (targetMeta.asked && targetMeta.nonPersonal) {
-      return baseTurn({
-        brandNote: '等待你确认',
-        body: '写入哪个个人知识库？本轮只能写入个人库。',
-        tools: [tool('propose-write', '需指定个人库', 'needs-confirm')],
-        askTargetLibrary: {
-          options: state.spaces
-            .filter((item) => item.kind === 'personal' && !item.deletedAt && (item.ownerId === userId || item.responsibleId === userId))
-            .map((item) => ({ id: item.id, name: item.name })),
-        },
-      });
-    }
-    if (!targetMeta.asked && /未指定|先问/.test(q)) {
-      return baseTurn({
-        brandNote: '等待你确认',
-        body: '写入哪个个人知识库？',
-        tools: [tool('propose-write', '需指定个人库', 'needs-confirm')],
-        askTargetLibrary: {
-          options: state.spaces
-            .filter((item) => item.kind === 'personal' && !item.deletedAt && (item.ownerId === userId || item.responsibleId === userId))
-            .map((item) => ({ id: item.id, name: item.name })),
-        },
-      });
+    // §13 / N1: only default to a library when the composer already @ a personal library.
+    // Unmentioned (@ asked === false) or @ non-personal must ask first — never silent-write to space-personal.
+    if (!targetMeta.asked || targetMeta.nonPersonal) {
+      return askWhichPersonalLibrary(baseTurn, state, userId, targetMeta);
     }
 
     const aboutSample = /示例文稿/.test(q);
@@ -669,7 +682,7 @@ export function planAgentTurn(state, userId, question, knowledge = []) {
       ? '供原型评审阅读，非线上帮助中心。\n\n本轮修订要点：\n1. 打回覆盖同一 draftId。\n2. 确认以当时正文为准。\n3. 与问卷卡严格区分。'
       : '一、背景\n整理自 Agent 对话。\n\n二、要点\n1. 个人库操作需确认分级。\n2. 写入先待审。\n3. 生效后方可搜索。';
     const top = dedupTop3(state, userId, title, body);
-    const targetSpaceId = aboutSample ? REVIEW_LIBRARY_ID : (space?.id || PERSONAL_ID);
+    const targetSpaceId = aboutSample ? REVIEW_LIBRARY_ID : (targetMeta.spaceId || space?.id || PERSONAL_ID);
     const targetSpace = state.spaces.find((item) => item.id === targetSpaceId) || space;
     const draftId = `draft-${Date.now()}`;
     return baseTurn({

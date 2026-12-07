@@ -5,6 +5,7 @@ import { seedState, normalizeState, resetState } from './store.js';
 import { planAgentTurn, rewriteArchiveDraft } from './agentPlanner.js';
 import { applyAgentAction } from './agentApply.js';
 import { searchKnowledge } from './knowledgeSearch.js';
+import { readFileSync } from 'node:fs';
 
 const userId = 'zhou-ning';
 
@@ -133,6 +134,96 @@ test('batch delete lists all names and refuses shared targets', () => {
   batch.opConfirm.items.forEach((item) => assert.ok(item.name));
   const shared = planAgentTurn(state, userId, '把本周要整理的口径移动到共享库', []);
   assert.equal(shared.tools[0].status, 'failed');
+});
+
+
+test('N1: without @ must ask target personal library before archive card', () => {
+  const state = seedState();
+  const bare = planAgentTurn(state, userId, '把结论写入知识库', []);
+  assert.equal(bare.archive, null);
+  assert.ok(bare.askTargetLibrary?.options?.length >= 1);
+  assert.match(bare.body, /写入哪个个人知识库/);
+  assert.ok(bare.askTargetLibrary.options.every((item) => state.spaces.find((space) => space.id === item.id)?.kind === 'personal'));
+  assert.ok(!bare.askTargetLibrary.options.some((item) => ['space-plaza', 'space-handbook'].includes(item.id)));
+
+  const withPersonal = planAgentTurn(state, userId, '把结论写入知识库', [
+    { type: 'library', id: 'space-personal', name: '周宁的个人知识库' },
+  ]);
+  assert.equal(withPersonal.askTargetLibrary, null);
+  assert.ok(withPersonal.archive?.draftId);
+  assert.equal(withPersonal.archive.targetSpaceId, 'space-personal');
+
+  const withReview = planAgentTurn(state, userId, '把结论写入知识库', [
+    { type: 'library', id: REVIEW_LIBRARY_ID, name: '原型评审资料' },
+  ]);
+  assert.equal(withReview.askTargetLibrary, null);
+  assert.ok(withReview.archive?.draftId);
+  assert.equal(withReview.archive.targetSpaceId, REVIEW_LIBRARY_ID);
+
+  const withPlaza = planAgentTurn(state, userId, '把结论写入知识库', [
+    { type: 'library', id: 'space-plaza', name: '组织知识广场' },
+  ]);
+  assert.equal(withPlaza.archive, null);
+  assert.ok(withPlaza.askTargetLibrary?.options?.length >= 1);
+  assert.match(withPlaza.body, /只能写入个人库/);
+
+  const bareFile = planAgentTurn(state, userId, '文件型修订覆盖 PDF 写入', []);
+  assert.equal(bareFile.archive, null);
+  assert.ok(bareFile.askTargetLibrary?.options?.length >= 1);
+
+  const fileWithPersonal = planAgentTurn(state, userId, '文件型修订覆盖 PDF 写入', [
+    { type: 'library', id: 'space-personal', name: '周宁的个人知识库' },
+  ]);
+  assert.equal(fileWithPersonal.askTargetLibrary, null);
+  assert.ok(fileWithPersonal.archive?.fileRevise?.fileName);
+  assert.equal(fileWithPersonal.archive.targetSpaceId, 'space-personal');
+});
+
+test('protected review guide docs cannot be deleted by Agent; sample can', () => {
+  const state = seedState();
+  const planned = planAgentTurn(state, userId, '删除「Agent工具说明」', []);
+  assert.equal(planned.opConfirm?.payload?.nodeIds?.[0], REVIEW_DOC_TOOL);
+  for (const id of [REVIEW_DOC_TOOL, REVIEW_DOC_LOGIC, REVIEW_DOC_SCENARIOS]) {
+    assert.throws(
+      () => applyAgentAction(state, userId, { type: 'delete-nodes', nodeIds: [id] }),
+      /原型评审说明|不能删除/,
+    );
+  }
+  const deleted = applyAgentAction(state, userId, { type: 'delete-nodes', nodeIds: [REVIEW_DOC_SAMPLE] });
+  assert.ok(deleted.state.nodes.find((node) => node.id === REVIEW_DOC_SAMPLE)?.deletedAt);
+});
+
+test('file-revise without replaceNodeId does not claim overwrite', () => {
+  const state = seedState();
+  const created = applyAgentAction(state, userId, {
+    type: 'confirm-archive',
+    title: '会议纪要（结构化修订稿）',
+    body: '结构化正文',
+    targetSpaceId: 'space-personal',
+    fileRevise: { fileName: '季度汇报.pdf' },
+  });
+  assert.match(created.message, /未覆盖原文件/);
+  assert.doesNotMatch(created.message, /^已覆盖原文件并生效/);
+  assert.ok(created.state.nodes.some((node) => node.id === created.nodeId && node.name === '会议纪要（结构化修订稿）'));
+
+  const overwritten = applyAgentAction(state, userId, {
+    type: 'confirm-archive',
+    title: '示例文稿',
+    body: '覆盖后的正文',
+    targetSpaceId: REVIEW_LIBRARY_ID,
+    replaceNodeId: REVIEW_DOC_SAMPLE,
+    fileRevise: { fileName: '季度汇报.pdf' },
+  });
+  assert.equal(overwritten.message, '已覆盖原文件并生效。');
+  assert.equal(overwritten.state.nodes.find((node) => node.id === REVIEW_DOC_SAMPLE)?.body, '覆盖后的正文');
+});
+
+test('library card title CSS avoids break-all for CJK names', () => {
+  const refinements = readFileSync(new URL('./refinements.css', import.meta.url), 'utf8');
+  const details = readFileSync(new URL('./interactionDetails.css', import.meta.url), 'utf8');
+  assert.match(refinements, /library-wide-card .knowledge-card-main strong[^}]*word-break:\s*keep-all/);
+  assert.doesNotMatch(refinements, /library-wide-card .knowledge-card-main strong[^}]*overflow-wrap:\s*anywhere/);
+  assert.match(details, /library-wide-card .knowledge-card-main strong\{[^}]*word-break:\s*keep-all/);
 });
 
 test('qa-style questionnaire path untouched by agent planner helpers', () => {

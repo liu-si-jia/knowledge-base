@@ -5,7 +5,9 @@ import { createLibrary } from './libraryCreation.js';
 import { deleteLibrary } from './libraryLifecycle.js';
 import { setFavorite } from './fileActions.js';
 import { toggleNodePin } from './personalization.js';
-import { REVIEW_LIBRARY_ID } from './agentToolCatalog.js';
+import { REVIEW_DOC_LOGIC, REVIEW_DOC_SCENARIOS, REVIEW_DOC_TOOL, REVIEW_LIBRARY_ID } from './agentToolCatalog.js';
+
+const PROTECTED_REVIEW_DOC_IDS = new Set([REVIEW_DOC_TOOL, REVIEW_DOC_LOGIC, REVIEW_DOC_SCENARIOS]);
 import { PERSONAL_ID } from './agentPlanner.js';
 
 function now() {
@@ -186,8 +188,8 @@ export function applyAgentAction(state, userId, payload) {
       for (const id of payload.nodeIds || []) {
         const node = next.nodes.find((item) => item.id === id && !item.deletedAt);
         if (!node) throw Error('部分内容已不存在');
-        if (node.prototypeReview && node.id !== payload.allowReviewId) {
-          // allow deleting sample copy only; block the three guides unless explicitly allowed
+        if (PROTECTED_REVIEW_DOC_IDS.has(node.id) && node.id !== payload.allowReviewId) {
+          throw Error(`「${node.name}」是原型评审说明，不能删除。如需回收站样例，请复制「示例文稿」后再删副本。`);
         }
         names.push(node.name);
         next = deleteContent(next, id, userId);
@@ -242,7 +244,8 @@ export function applyAgentAction(state, userId, payload) {
         return { state: { ...state, nodes }, nodeId: payload.replaceNodeId, message: payload.fileRevise ? '已覆盖原文件并生效。' : `已将「${title}」写入「${state.spaces.find((s) => s.id === spaceId)?.name || ''}」，现在可以搜索到。` };
       }
       if (payload.fileRevise?.fileName) {
-        // create structured doc representing overwrite
+        // Demo path without a concrete source node: create a structured draft as a new doc.
+        // Only say「已覆盖」when replaceNodeId actually updated an existing file/node (branch above).
         const created = createContent(state, {
           spaceId,
           parentId: payload.parentId || '',
@@ -253,7 +256,12 @@ export function applyAgentAction(state, userId, payload) {
           ...created.state,
           nodes: created.state.nodes.map((node) => (node.id === created.node.id ? { ...node, body } : node)),
         };
-        return { state: patched, nodeId: created.node.id, message: '已覆盖原文件并生效。' };
+        const libraryName = state.spaces.find((s) => s.id === spaceId)?.name || '';
+        return {
+          state: patched,
+          nodeId: created.node.id,
+          message: `已将结构化文稿「${title}」写入「${libraryName}」，现在可以搜索到。本轮无原 PDF/PPT 样例，未覆盖原文件。`,
+        };
       }
       const created = createContent(state, {
         spaceId,
