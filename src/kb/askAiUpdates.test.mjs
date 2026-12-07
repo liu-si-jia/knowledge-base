@@ -225,7 +225,7 @@ test.describe('问AI八项展示与交互', { timeout: 180000 }, () => {
     assert.equal(dialog.textContent.includes('没有匹配的团队'), false);
     assert.equal(dialog.querySelector('[aria-label="搜索知识库、知识"]')?.placeholder, '搜索知识库、知识');
     const libraryNames = [...dialog.querySelectorAll('.ai-more-library>button>span:not(.library-icon-visual)')].map((item) => item.textContent);
-    assert.deepEqual(libraryNames, ['周宁的个人知识库', '产品手册库', '交付复盘库', '公司协作资料', '组织知识广场']);
+    assert.deepEqual(libraryNames, ['周宁的个人知识库', '原型评审资料', '产品手册库', '交付复盘库', '公司协作资料', '组织知识广场']);
     await click(api, dialog.querySelector('[aria-label="选择知识库 产品手册库"]'));
     await click(api, byText(dialog.querySelector('[aria-label="知识库"]'), '产品手册库'));
     const folder = dialog.querySelector('[aria-label="选择 功能说明"]');

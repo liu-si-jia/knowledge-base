@@ -15,7 +15,7 @@ const refinements = readFileSync(new URL('./refinements.css', import.meta.url), 
 const styles = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
 const askPage = readFileSync(new URL('./AskPage.jsx', import.meta.url), 'utf8');
 
-const FLAT_LIBRARIES = ['周宁的个人知识库', '产品手册库', '交付复盘库', '公司协作资料', '组织知识广场'];
+const FLAT_LIBRARIES = ['周宁的个人知识库', '原型评审资料', '产品手册库', '交付复盘库', '公司协作资料', '组织知识广场'];
 const TEAM_NAMES = ['产品团队', '交付项目', '北辰制造'];
 
 function installBrowser() {

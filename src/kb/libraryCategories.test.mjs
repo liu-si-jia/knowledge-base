@@ -99,8 +99,8 @@ test('可管理的人能改交付复盘库分类，低权限不能，且不改�
 
 test('三类列表单选筛选不跨类型，多分类库只出现一次，共享页签继续收窄', () => {
   const state = normalizeState(seedState());
-  assert.deepEqual(librariesInList(state, 'zhou-ning', 'personal', 'all', 'all').map(space => space.id), ['space-personal']);
-  assert.deepEqual(librariesInList(state, 'zhou-ning', 'personal', 'all', 'uncategorized').map(space => space.id), ['space-personal']);
+  assert.deepEqual(librariesInList(state, 'zhou-ning', 'personal', 'all', 'all').map(space => space.id), ['space-personal', 'space-review-materials']);
+  assert.deepEqual(librariesInList(state, 'zhou-ning', 'personal', 'all', 'uncategorized').map(space => space.id), ['space-personal', 'space-review-materials']);
   assert.deepEqual(librariesInList(state, 'zhou-ning', 'personal', 'all', 'training'), []);
   assert.deepEqual(librariesInList(state, 'chen-ke', 'personal', 'all', 'training').map(space => space.id), ['space-chen-personal']);
   assert.deepEqual(librariesInList(state, 'zhou-ning', 'shared', 'all', 'policy').map(space => space.id), ['space-handbook', 'space-company-share']);
@@ -192,10 +192,10 @@ test.describe('知识库分类界面', { timeout: 180000 }, () => {
     const personal = await mount('#/personal');
     assert.deepEqual([...personal.querySelectorAll('.library-category-filter label span')].map(item => item.textContent), ['全部分类', '制度规范', '项目资料', '培训学习', '未分类']);
     assert.equal(checkedCategory(personal), '全部分类');
-    assert.deepEqual(cards(personal), [{ name: '周宁的个人知识库', categories: [] }]);
+    assert.deepEqual(cards(personal), [{ name: '周宁的个人知识库', categories: [] }, { name: '原型评审资料', categories: [] }]);
     assert.equal(personal.querySelector('[aria-label="打开知识库 周宁的个人知识库"]').textContent.includes('未分类'), false);
     await chooseCategory(api, personal, '未分类');
-    assert.deepEqual(cards(personal), [{ name: '周宁的个人知识库', categories: [] }]);
+    assert.deepEqual(cards(personal), [{ name: '周宁的个人知识库', categories: [] }, { name: '原型评审资料', categories: [] }]);
     await chooseCategory(api, personal, '培训学习');
     assert.deepEqual(cards(personal), []);
     assert.equal(personal.querySelector('.knowledge-empty strong').textContent, '没有属于该分类的知识库');

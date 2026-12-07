@@ -22,12 +22,21 @@ import {
   snapshotAttachments, submitConfirm, toggleConfirmExpanded,
   userMessageHasBlocks,
 } from './askAiFollowups.js';
+import {
+  agentDelay, applyAgentAction, finalizeAgentMessage, markToolFinished, markToolsRunning,
+  planAndBuildTurn, rewriteArchiveDraft,
+} from './agentTurnRuntime.js';
+import {
+  AgentArchiveConfirm, AgentClarify, AgentDedupPanel, AgentDocSegments, AgentListResult,
+  AgentOpConfirm, AgentPreviewBlock, AgentSearchResult, AgentToolRail,
+} from './AgentTurnPanels.jsx';
 import AskHistoryPanel from './AskHistoryPanel.jsx';
 import AskKnowledgePicker from './AskKnowledgePicker.jsx';
 import ContentIcon from './ContentIcon.jsx';
 import { LibraryIcon } from './libraryIcons.jsx';
 import { publicAsset } from '../publicAsset.js';
 import './askAi.css';
+import './agentTools.css';
 
 const PROMPT_ICONS = {
   file: FileText,
@@ -40,7 +49,7 @@ const PROMPT_ICONS = {
   grant: Users,
 };
 
-export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllowed }) {
+export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllowed, update }) {
   const spaces = visibleSpaces(state, userId);
   const initialSession = useRef(null);
   if (initialSession.current === null) {
@@ -154,27 +163,95 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
     resetComposerDraft();
   };
 
+  const scheduleAgentAnimation = (turnId, conversationId, title, planTools) => {
+    const tools = (planTools || []).filter(Boolean).map((tool) => ({ ...tool }));
+    const finish = (item) => {
+      const settled = tools.map((tool) => {
+        const status = tool.finalStatus || tool.status || 'success';
+        return { ...tool, status, elapsed: tool.elapsed || '0.5s' };
+      });
+      const failed = settled.some((tool) => tool.status === 'failed');
+      const pending = settled.some((tool) => tool.status === 'needs-confirm');
+      const brandNote = failed ? '未能完成操作' : (pending ? '等待你确认' : '已完成检索与读取');
+      return finalizeAgentMessage({
+        ...item,
+        agent: {
+          ...item.agent,
+          tools: settled,
+          brandNote,
+          animated: true,
+          body: item.agent?.body,
+        },
+      });
+    };
+    if (!tools.length) {
+      const timer = window.setTimeout(() => {
+        setMessages((current) => {
+          const next = current.map((item) => (item.id === turnId ? finalizeAgentMessage(item) : item));
+          persistThread(next, { id: conversationId, title });
+          return next;
+        });
+      }, agentDelay(200, 400));
+      generateTimers.current.push(timer);
+      return;
+    }
+    // Show running state, then settle all tools — avoids index races under Strict Mode.
+    setMessages((current) => {
+      const next = current.map((item) => {
+        if (item.id !== turnId) return item;
+        return {
+          ...item,
+          status: 'generating',
+          agent: {
+            ...item.agent,
+            brandNote: '正在执行库内操作',
+            tools: tools.map((tool) => ({ ...tool, status: 'running', summary: `正在${tool.name}…` })),
+          },
+        };
+      });
+      persistThread(next, { id: conversationId, title });
+      return next;
+    });
+    const timer = window.setTimeout(() => {
+      setMessages((current) => {
+        const next = current.map((item) => {
+          if (item.id !== turnId) return item;
+          return finish(item);
+        });
+        persistThread(next, { id: conversationId, title });
+        return next;
+      });
+    }, agentDelay(400, 900));
+    generateTimers.current.push(timer);
+  };
+
   const submit = (given) => {
     const question = (given ?? message).replace(/@$/, '').trim();
     if (!question) return;
     const usedKnowledge = [...knowledge];
     const usedAttachments = snapshotAttachments(attachments);
-    const answer = mockAnswer(state, userId, pool, question);
-    const turn = {
-      id: `ask-turn-${Date.now()}`,
-      ...buildGeneratedTurn({
-        question,
-        knowledge: usedKnowledge,
-        attachments: usedAttachments,
-        answer,
-        extras: {
-          webSearch: mode === QA_MODE && webSearch,
-          deepThink,
-          modelId,
-          mode,
-        },
-      }),
+    const extras = {
+      webSearch: mode === QA_MODE && webSearch,
+      deepThink,
+      modelId,
+      mode,
     };
+    let turn;
+    if (mode === AGENT_MODE) {
+      turn = planAndBuildTurn(state, userId, question, usedKnowledge, usedAttachments, extras);
+    } else {
+      const answer = mockAnswer(state, userId, pool, question);
+      turn = {
+        id: `ask-turn-${Date.now()}`,
+        ...buildGeneratedTurn({
+          question,
+          knowledge: usedKnowledge,
+          attachments: usedAttachments,
+          answer,
+          extras,
+        }),
+      };
+    }
     const nextMessages = [...messages, turn];
     const conversationId = activeId || `ask-live-${turn.id}`;
     const title = messages.length ? (history.find((item) => item.id === conversationId)?.title || question) : question;
@@ -186,7 +263,51 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
     setAttachments([]);
     setRecording('idle');
     setRecordSeconds(0);
-    scheduleFinalize(turn.id, conversationId, title);
+    if (mode === AGENT_MODE) {
+      const auto = turn.agent?.autoApply;
+      if (auto && typeof update === 'function') {
+        try { update((current) => applyAgentAction(current, userId, auto).state); } catch { /* prototype */ }
+      }
+      scheduleAgentAnimation(turn.id, conversationId, title, turn.agent?.tools || []);
+    } else {
+      scheduleFinalize(turn.id, conversationId, title);
+    }
+  };
+
+  const runAgentPayload = (turnId, payload, patchAgent) => {
+    if (typeof update !== 'function') {
+      setNotice('当前无法写回知识库状态');
+      return;
+    }
+    patchMessage(turnId, (item) => ({ ...item, agent: { ...item.agent, busy: true } }));
+    window.setTimeout(() => {
+      let result;
+      try {
+        update((current) => {
+          result = applyAgentAction(current, userId, payload);
+          return result.state;
+        });
+        patchMessage(turnId, (item) => {
+          const agent = patchAgent ? patchAgent(item.agent || {}, result) : {
+            ...(item.agent || {}),
+            busy: false,
+            preview: item.agent?.preview ? { ...item.agent.preview, status: 'done' } : item.agent?.preview,
+            opConfirm: item.agent?.opConfirm ? { ...item.agent.opConfirm, status: 'done' } : item.agent?.opConfirm,
+            success: { text: result.message, nodeId: result.nodeId || result.node?.id },
+            brandNote: result.message?.includes('删除') || result.message?.includes('拒绝') ? item.agent?.brandNote : '已写入个人知识库',
+          };
+          return {
+            ...item,
+            agent: { ...agent, busy: false },
+            answer: { ...(item.answer || {}), note: agent.brandNote || item.answer?.note, text: result.message || item.answer?.text },
+          };
+        });
+        setNotice(result.message);
+      } catch (error) {
+        patchMessage(turnId, (item) => ({ ...item, agent: { ...item.agent, busy: false } }));
+        setNotice(error.message || '操作失败');
+      }
+    }, agentDelay(400, 800));
   };
 
   const regenerate = (turnId) => {
@@ -404,6 +525,37 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
                 onCopy={copyMessage}
                 onRegenerate={regenerate}
                 onConfirm={(mapper) => patchMessage(item.id, mapper)}
+                onAgentPatch={(mapper) => patchMessage(item.id, mapper)}
+                onAgentApply={(payload, patchAgent) => runAgentPayload(item.id, payload, patchAgent)}
+                onAgentRewrite={(feedback) => {
+                  patchMessage(item.id, (current) => {
+                    const tools = [...(current.agent?.tools || [])];
+                    tools.push({ id: 'rewrite-draft', name: '退回重写', summary: '正在退回重写…', status: 'running', elapsed: '' });
+                    return { ...current, agent: { ...current.agent, busy: true, tools, brandNote: '正在执行库内操作' } };
+                  });
+                  window.setTimeout(() => {
+                    patchMessage(item.id, (current) => {
+                      const rewritten = rewriteArchiveDraft(current.agent?.archive, feedback);
+                      const tools = (current.agent?.tools || []).map((tool) => (
+                        tool.id === 'rewrite-draft' && tool.status === 'running'
+                          ? { ...tool, status: 'success', summary: '已覆盖同一待审稿', elapsed: '1.0s' }
+                          : tool
+                      ));
+                      return {
+                        ...current,
+                        agent: {
+                          ...current.agent,
+                          busy: false,
+                          archive: rewritten,
+                          tools,
+                          brandNote: '等待你确认',
+                          body: '已按你的意见重写，请再次确认。',
+                        },
+                        answer: { ...(current.answer || {}), text: '已按你的意见重写，请再次确认。', note: '等待你确认' },
+                      };
+                    });
+                  }, agentDelay(800, 1400));
+                }}
               />
             ))}
           </main>
@@ -521,10 +673,25 @@ function UserBubble({ item, state }) {
   );
 }
 
-function ThreadTurn({ item, state, userId, onOpen, answerAllowed, copied, onCopy, onRegenerate, onConfirm }) {
+function ThreadTurn({ item, state, userId, onOpen, answerAllowed, copied, onCopy, onRegenerate, onConfirm, onAgentPatch, onAgentApply, onAgentRewrite }) {
   const generating = item.status === 'generating' || item.status === 'regenerating';
   const allowed = !generating && answerAllowed(state, userId, item.answer);
-  const visibleText = generating ? '' : (allowed ? item.answer?.text : '来源权限已变化，此回答暂不可查看。');
+  const agent = item.agent;
+  const isAgent = item.mode === 'agent' || !!agent;
+  const visibleText = generating && !agent?.animated && !agent?.tools?.some((tool) => tool && (tool.status === 'running' || tool.status === 'success' || tool.status === 'needs-confirm' || tool.status === 'failed'))
+    ? ''
+    : (allowed || isAgent ? (agent?.body || item.answer?.text) : '来源权限已变化，此回答暂不可查看。');
+  const brandNote = isAgent
+    ? (agent?.brandNote || item.answer?.note || '正在执行库内操作')
+    : (item.knowledge?.length
+      ? `已引用 ${item.knowledge.map((entry) => knowledgeLabel(state, entry)).join('、')}`
+      : (item.answer?.note || '已检索全部可见知识'));
+
+  const patchAgent = (partial) => onAgentPatch((current) => ({
+    ...current,
+    agent: { ...current.agent, ...partial },
+  }));
+
   return (
     <article className="ai-turn">
       <UserBubble item={item} state={state} />
@@ -533,24 +700,172 @@ function ThreadTurn({ item, state, userId, onOpen, answerAllowed, copied, onCopy
           <span><Robot size={18} /></span>
           <div>
             <strong>知识库助手</strong>
-            <small>
-              {item.knowledge?.length
-                ? `已引用 ${item.knowledge.map((entry) => knowledgeLabel(state, entry)).join('、')}`
-                : (item.answer?.note || '已检索全部可见知识')}
+            <small className={isAgent ? 'agent-brand-note' : undefined}>
+              {brandNote}
               {item.webSearch ? ' · 已开启联网搜索' : ''}
               {item.deepThink ? ' · 已开启深度思考' : ''}
             </small>
           </div>
         </div>
-        {generating ? (
+        {generating && !isAgent ? (
           <div className="ai-answer-pending">
             <span className="ai-answer-spinner" aria-hidden="true" />
             <span>{item.status === 'regenerating' ? '正在重新生成…' : '正在生成…'}</span>
           </div>
         ) : (
           <>
-            {visibleText ? <p>{visibleText}</p> : null}
-            {item.task && !item.confirm && (
+            {isAgent ? <AgentToolRail tools={agent?.tools || []} /> : null}
+            {visibleText && !(agent?.docSegments) ? <p style={{ whiteSpace: 'pre-wrap' }}>{visibleText}</p> : null}
+            {agent?.docSegments ? (
+              <AgentDocSegments
+                segments={agent.docSegments}
+                onMore={() => patchAgent({ docSegments: { ...agent.docSegments, index: (agent.docSegments.index || 0) + 1 }, body: '已追加下一段。' })}
+              />
+            ) : null}
+            {agent?.listResult ? <AgentListResult items={agent.listResult} /> : null}
+            {agent?.searchResult ? <AgentSearchResult items={agent.searchResult} onOpen={onOpen} /> : null}
+            {agent?.dedup && !agent?.archive ? <AgentDedupPanel items={agent.dedup} onOpen={onOpen} /> : null}
+            {agent?.splitHint ? <div className="agent-split-hint">{agent.splitHint.message}</div> : null}
+            {agent?.askTargetLibrary ? (
+              <div className="agent-ask-library">
+                <p>写入哪个个人知识库？</p>
+                {(agent.askTargetLibrary.options || []).map((option) => (
+                  <button
+                    type="button"
+                    key={option.id}
+                    onClick={() => {
+                      const nextArchive = {
+                        draftId: `draft-${Date.now()}`,
+                        status: 'pending',
+                        title: '对话沉淀说明',
+                        summary: `将写入「${option.name}」。确认后可搜索。`,
+                        body: '根据对话整理的要点。',
+                        expanded: false,
+                        source: { label: '当前对话', excerpt: item.question },
+                        dedup: agent.dedup || [],
+                        targetSpaceId: option.id,
+                        targetPath: `${option.name} / 全部`,
+                        fileRevise: null,
+                        rejectConfirm: false,
+                        feedbackOpen: false,
+                        feedback: '',
+                      };
+                      patchAgent({
+                        askTargetLibrary: null,
+                        archive: nextArchive,
+                        brandNote: '等待你确认',
+                        body: '已选择目标个人库，请确认写入。',
+                        tools: (agent.tools || []).map((tool) => (tool.id === 'propose-write' ? { ...tool, status: 'needs-confirm', summary: '待审草稿已建立' } : tool)),
+                      });
+                    }}
+                  >
+                    {option.name}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            {agent?.clarify ? (
+              <AgentClarify
+                clarify={agent.clarify}
+                onPick={(candidate) => {
+                  patchAgent({
+                    clarify: null,
+                    body: `已选择「${candidate.name}」，请确认是否删除。`,
+                    brandNote: '等待你确认',
+                    opConfirm: {
+                      toolId: 'delete-nodes',
+                      danger: true,
+                      dangerText: '删除后将移入回收站，可在回收站恢复。',
+                      title: `删除「${candidate.name}」？`,
+                      items: [{ id: candidate.id, name: candidate.name }],
+                      primaryLabel: '删除',
+                      payload: { type: 'delete-nodes', nodeIds: [candidate.id] },
+                    },
+                    tools: [{ id: 'delete-nodes', name: '删除', summary: '待你确认', status: 'needs-confirm', elapsed: '0.5s' }],
+                  });
+                }}
+              />
+            ) : null}
+            {agent?.preview ? (
+              <AgentPreviewBlock
+                preview={agent.preview}
+                busy={!!agent.busy}
+                onCancel={() => patchAgent({
+                  preview: { ...agent.preview, status: 'cancelled' },
+                  body: '已取消创建。',
+                  brandNote: '未写入',
+                })}
+                onConfirm={() => onAgentApply(agent.preview.payload, (current) => ({
+                  ...current,
+                  preview: { ...current.preview, status: 'done' },
+                  brandNote: '已写入个人知识库',
+                  body: current.body,
+                }))}
+              />
+            ) : null}
+            {agent?.opConfirm ? (
+              <AgentOpConfirm
+                card={agent.opConfirm}
+                busy={!!agent.busy}
+                onCancel={() => patchAgent({
+                  opConfirm: { ...agent.opConfirm, status: 'cancelled' },
+                  body: '已取消操作。',
+                  brandNote: '未写入',
+                })}
+                onConfirm={(payload) => onAgentApply(payload, (current, result) => ({
+                  ...current,
+                  opConfirm: { ...current.opConfirm, status: 'done' },
+                  success: { text: result.message, nodeId: result.nodeId || result.node?.id },
+                  brandNote: payload.type?.includes('delete') ? '已完成操作' : '已写入个人知识库',
+                  body: result.message,
+                }))}
+              />
+            ) : null}
+            {agent?.archive ? (
+              <AgentArchiveConfirm
+                archive={agent.archive}
+                busy={!!agent.busy}
+                onOpen={onOpen}
+                onChange={(partial) => patchAgent({ archive: { ...agent.archive, ...partial } })}
+                onExpand={() => patchAgent({ archive: { ...agent.archive, expanded: !agent.archive.expanded } })}
+                onReject={() => patchAgent({ archive: { ...agent.archive, rejectConfirm: true, feedbackOpen: false } })}
+                onRejectConfirm={() => patchAgent({
+                  archive: { ...agent.archive, status: 'rejected', rejectConfirm: false, feedbackOpen: false },
+                  brandNote: '未写入',
+                  body: '你已拒绝写入。',
+                })}
+                onReworkOpen={() => patchAgent({ archive: { ...agent.archive, feedbackOpen: true, rejectConfirm: false } })}
+                onReworkCancel={() => patchAgent({ archive: { ...agent.archive, feedbackOpen: false, feedback: '' } })}
+                onReworkSubmit={() => onAgentRewrite(agent.archive.feedback)}
+                onConfirm={() => onAgentApply({
+                  type: 'confirm-archive',
+                  title: agent.archive.title,
+                  body: agent.archive.body,
+                  targetSpaceId: agent.archive.targetSpaceId,
+                  replaceNodeId: agent.archive.replaceNodeId,
+                  fileRevise: agent.archive.fileRevise,
+                }, (current, result) => ({
+                  ...current,
+                  archive: {
+                    ...current.archive,
+                    status: 'active',
+                    nodeId: result.nodeId,
+                    feedbackOpen: false,
+                    rejectConfirm: false,
+                  },
+                  brandNote: '已写入个人知识库',
+                  body: result.message,
+                  success: { text: result.message, nodeId: result.nodeId },
+                }))}
+              />
+            ) : null}
+            {agent?.success?.text ? (
+              <p className="agent-success-line">
+                {agent.success.text}
+                {agent.success.nodeId ? <button type="button" onClick={() => onOpen(agent.success.nodeId)}>打开</button> : null}
+              </p>
+            ) : null}
+            {item.task && !item.confirm && !isAgent && (
               <div className="ai-task-result">
                 <span>任务结果</span>
                 <strong>{item.task.title}</strong>

@@ -33,12 +33,13 @@ const userId = 'zhou-ning';
 test('知识库按现有个人、团队和组织分组，不使用标注里的示例名', () => {
   const groups = knowledgeTeamGroups(state, userId);
   assert.deepEqual(groups.map((group) => group.name), ['个人', '产品团队', '交付项目', '北辰制造']);
-  assert.deepEqual(groups.find((group) => group.id === 'personal').libraries.map((item) => item.name), ['周宁的个人知识库']);
+  assert.deepEqual(groups.find((group) => group.id === 'personal').libraries.map((item) => item.name), ['周宁的个人知识库', '原型评审资料']);
   assert.deepEqual(groups.find((group) => group.id === 'team-product').libraries.map((item) => item.name), ['产品手册库']);
   assert.deepEqual(groups.find((group) => group.id === 'team-delivery').libraries.map((item) => item.name), ['交付复盘库']);
   assert.deepEqual(groups.find((group) => group.id === 'org').libraries.map((item) => item.name), ['公司协作资料', '组织知识广场']);
   assert.deepEqual(flattenKnowledgeLibraries(groups).map((item) => item.name), [
     '周宁的个人知识库',
+    '原型评审资料',
     '产品手册库',
     '交付复盘库',
     '公司协作资料',
@@ -65,7 +66,7 @@ test('已选知识可用于过滤提问范围，并在不可访问时剔除', ()
     { type: 'node', id: 'folder-guide', name: '功能说明', spaceId: 'space-handbook' },
   ];
   const pool = knowledgePoolFromSelection(state, userId, selected);
-  assert.deepEqual(pool.map((node) => node.id).sort(), ['doc-guide', 'doc-note']);
+  assert.deepEqual(pool.map((node) => node.id).sort(), ['doc-guide', 'doc-note', 'doc-temp-a', 'doc-temp-b', 'doc-temp-c']);
   const valid = availableKnowledgeSelection(state, userId, [...selected, { type: 'library', id: 'space-chen-personal' }]);
   assert.equal(valid.some((item) => item.id === 'space-chen-personal'), false);
   assert.equal(recentKnowledgeItems(state, userId).map((item) => item.id).includes('doc-faq'), true);

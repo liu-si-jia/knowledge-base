@@ -11,7 +11,7 @@ import { performBatch, sourceLocations } from './fileActions.js';
 
 const fresh=()=>normalizeState(seedState()),node=(s,id)=>s.nodes.find(n=>n.id===id),person=(id,role)=>({type:'person',id,role});
 test('固定类型互斥，自己创建的共享库不进个人；公司授权不改变类型',()=>{
-  let s=fresh();assert.deepEqual(librariesForView(s,s.meId,'personal').map(l=>l.id),['space-personal']);
+  let s=fresh();assert.deepEqual(librariesForView(s,s.meId,'personal').map(l=>l.id).sort(),['space-personal','space-review-materials'].sort());
   assert.ok(librariesForView(s,s.meId,'shared').some(l=>l.id==='space-company-share'));
   assert.equal(librariesForView(s,s.meId,'plaza').some(l=>l.id==='space-company-share'),false);
   s=saveEntityAccess(s,{id:'space-handbook',entity:'space',access:accessFromSubjects(s,[{type:'company',id:companyId(s),role:'editor'}])},s.meId);

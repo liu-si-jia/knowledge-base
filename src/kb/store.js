@@ -1,6 +1,8 @@
 import { migrateAccess, libraryRights, contentRights, librariesForView, CAPABILITIES } from './access.js';
 import { libraryCategoryIds } from './libraryCategories.js';
 import { DATA_VERSION, initializePrototypeResources } from './prototypeData.js';
+import { ensureReviewMaterials } from './agentReviewSeed.js';
+import { REVIEW_LIBRARY_ID } from './agentToolCatalog.js';
 export const STORAGE_KEY = "kb-prototype-v3";
 const KEY=STORAGE_KEY;
 
@@ -27,7 +29,7 @@ function daysAgo(days) {
 }
 
 export function seedState() {
-  return {
+  const base = {
     businessVersion: DATA_VERSION,
     org: { name: "北辰制造", code: "beichen-demo" },
     meId: "zhou-ning",
@@ -76,9 +78,22 @@ export function seedState() {
       {id:'doc-retro',spaceId:'space-retro',parentId:'folder-retro',type:'doc',format:'doc',name:'华东项目移交清单',body:'此文件由赵衡创建，周宁作为上级文件夹负责人同样可管理。组织原件不能移入个人库，有查看并下载权限时可复制个人副本。',ownerId:'zhao-heng',updatedAt:daysAgo(4),deletedAt:''},
       {id:'doc-company',spaceId:'space-company-share',parentId:'',type:'doc',format:'doc',name:'公司协作说明',body:'所有公司成员可在线查看，但这个知识库仍属于共享类型。仅查看不包含下载和复制。',ownerId:'chen-ke',updatedAt:daysAgo(1),deletedAt:''},
       {id:'doc-plaza',spaceId:'space-plaza',parentId:'',type:'doc',format:'doc',name:'组织知识使用说明',body:'广场内容始终保证公司全员查看。可额外授权更高权限；撤销额外公司授权后恢复为全员查看。',ownerId:'zhao-heng',updatedAt:daysAgo(1),deletedAt:''},
+      {id:'folder-meetings',spaceId:'space-personal',parentId:'',type:'folder',name:'会议纪要',body:'',ownerId:'zhou-ning',updatedAt:daysAgo(1),deletedAt:''},
+      {id:'doc-temp-a',spaceId:'space-personal',parentId:'',type:'doc',format:'doc',name:'临时备忘甲',body:'可批量删除的演示条目甲。',ownerId:'zhou-ning',updatedAt:daysAgo(0),deletedAt:''},
+      {id:'doc-temp-b',spaceId:'space-personal',parentId:'',type:'doc',format:'doc',name:'临时备忘乙',body:'可批量删除的演示条目乙。',ownerId:'zhou-ning',updatedAt:daysAgo(0),deletedAt:''},
+      {id:'doc-temp-c',spaceId:'space-personal',parentId:'',type:'doc',format:'doc',name:'临时备忘丙',body:'可批量删除的演示条目丙。',ownerId:'zhou-ning',updatedAt:daysAgo(0),deletedAt:''},
     ],
     recents: ["doc-faq", "doc-note"],
+    pinsByUser: {
+      'zhou-ning': [
+        { spaceId: 'space-personal', view: 'personal' },
+        { spaceId: 'space-handbook', view: 'shared' },
+        { spaceId: 'space-retro', view: 'shared' },
+        { spaceId: 'space-plaza', view: 'plaza' },
+      ],
+    },
   };
+  return ensureReviewMaterials(base, base.meId);
 }
 
 // Restored builds can encounter newer cached records without legacy member arrays.
@@ -99,9 +114,10 @@ export function normalizeState(state) {
     recents: list(state.recents),
   });
   if(!Object.prototype.hasOwnProperty.call(normalized.pinsByUser||{},normalized.meId)){
-    normalized.pinsByUser={...normalized.pinsByUser,[normalized.meId]:librariesForView(normalized,normalized.meId).slice(0,4).map(s=>({spaceId:s.id,view:['personal','shared','plaza'].find(view=>librariesForView(normalized,normalized.meId,view).some(x=>x.id===s.id))}))};
+    const defaults=librariesForView(normalized,normalized.meId).filter(s=>s.id!==REVIEW_LIBRARY_ID&&!s.prototypeReview).slice(0,4).map(s=>({spaceId:s.id,view:['personal','shared','plaza'].find(view=>librariesForView(normalized,normalized.meId,view).some(x=>x.id===s.id))}));
+    normalized.pinsByUser={...normalized.pinsByUser,[normalized.meId]:defaults};
   }
-  return normalized;
+  return ensureReviewMaterials(normalized, normalized.meId || normalized.viewAs);
 }
 
 export function loadState() {
