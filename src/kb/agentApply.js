@@ -5,9 +5,8 @@ import { createLibrary } from './libraryCreation.js';
 import { deleteLibrary } from './libraryLifecycle.js';
 import { setFavorite } from './fileActions.js';
 import { toggleNodePin } from './personalization.js';
-import { REVIEW_DOC_LOGIC, REVIEW_DOC_SCENARIOS, REVIEW_DOC_TOOL, REVIEW_LIBRARY_ID } from './agentToolCatalog.js';
+import { PROTECTED_REVIEW_DOC_IDS, REVIEW_LIBRARY_ID } from './agentToolCatalog.js';
 
-const PROTECTED_REVIEW_DOC_IDS = new Set([REVIEW_DOC_TOOL, REVIEW_DOC_LOGIC, REVIEW_DOC_SCENARIOS]);
 import { PERSONAL_ID } from './agentPlanner.js';
 
 function now() {

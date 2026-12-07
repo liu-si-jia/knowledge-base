@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AGENT_TOOL_CATALOG, REVIEW_DOC_LOGIC, REVIEW_DOC_SAMPLE, REVIEW_DOC_SCENARIOS, REVIEW_DOC_TOOL, REVIEW_DOC_TITLES, REVIEW_LIBRARY_ID } from './agentToolCatalog.js';
+import { AGENT_TOOL_CATALOG, PROTECTED_REVIEW_DOC_IDS, REVIEW_DOC_LOGIC, REVIEW_DOC_SAMPLE, REVIEW_DOC_SCENARIOS, REVIEW_DOC_TOOL, REVIEW_DOC_TITLES, REVIEW_LIBRARY_ID } from './agentToolCatalog.js';
 import { seedState, normalizeState, resetState } from './store.js';
 import { planAgentTurn, rewriteArchiveDraft } from './agentPlanner.js';
 import { applyAgentAction } from './agentApply.js';
@@ -177,12 +177,26 @@ test('N1: without @ must ask target personal library before archive card', () =>
   assert.equal(fileWithPersonal.askTargetLibrary, null);
   assert.ok(fileWithPersonal.archive?.fileRevise?.fileName);
   assert.equal(fileWithPersonal.archive.targetSpaceId, 'space-personal');
+  assert.ok(!fileWithPersonal.archive.replaceNodeId);
+  assert.match(fileWithPersonal.archive.summary, /未覆盖原文件|未实删文件/);
+  assert.match(fileWithPersonal.archive.body, /未覆盖|不会覆盖|未实删|新建/);
+  assert.doesNotMatch(fileWithPersonal.archive.summary, /确认后覆盖原件|原文件不再保留/);
+  assert.doesNotMatch(fileWithPersonal.archive.body, /将覆盖原文件|原 PDF\/PPT 不再保留/);
+  assert.match(fileWithPersonal.body, /未覆盖原文件/);
 });
 
 test('protected review guide docs cannot be deleted by Agent; sample can', () => {
   const state = seedState();
+  assert.equal(PROTECTED_REVIEW_DOC_IDS.size, 3);
   const planned = planAgentTurn(state, userId, '删除「Agent工具说明」', []);
-  assert.equal(planned.opConfirm?.payload?.nodeIds?.[0], REVIEW_DOC_TOOL);
+  assert.equal(planned.opConfirm, null);
+  assert.match(planned.body, /原型评审说明|不能删除/);
+  assert.equal(planned.tools?.[0]?.status, 'failed');
+  for (const title of [REVIEW_DOC_TITLES[REVIEW_DOC_LOGIC], REVIEW_DOC_TITLES[REVIEW_DOC_SCENARIOS]]) {
+    const turn = planAgentTurn(state, userId, `删除「${title}」`, []);
+    assert.equal(turn.opConfirm, null);
+    assert.match(turn.body, /原型评审说明|不能删除/);
+  }
   for (const id of [REVIEW_DOC_TOOL, REVIEW_DOC_LOGIC, REVIEW_DOC_SCENARIOS]) {
     assert.throws(
       () => applyAgentAction(state, userId, { type: 'delete-nodes', nodeIds: [id] }),
@@ -195,16 +209,26 @@ test('protected review guide docs cannot be deleted by Agent; sample can', () =>
 
 test('file-revise without replaceNodeId does not claim overwrite', () => {
   const state = seedState();
+  const planned = planAgentTurn(state, userId, '文件型修订覆盖 PDF 写入', [
+    { type: 'library', id: 'space-personal', name: '周宁的个人知识库' },
+  ]);
+  assert.ok(planned.archive);
+  assert.ok(!planned.archive.replaceNodeId);
+  assert.match(planned.archive.summary, /未覆盖原文件|未实删文件/);
+  assert.match(planned.archive.body, /新建|未覆盖|不会覆盖|未实删/);
+  assert.doesNotMatch(planned.archive.summary, /确认后覆盖原件|原文件不再保留/);
+  assert.doesNotMatch(planned.archive.body, /将覆盖原文件「季度汇报\.pdf」|原 PDF\/PPT 不再保留/);
+
   const created = applyAgentAction(state, userId, {
     type: 'confirm-archive',
-    title: '会议纪要（结构化修订稿）',
-    body: '结构化正文',
-    targetSpaceId: 'space-personal',
-    fileRevise: { fileName: '季度汇报.pdf' },
+    title: planned.archive.title,
+    body: planned.archive.body,
+    targetSpaceId: planned.archive.targetSpaceId,
+    fileRevise: planned.archive.fileRevise,
   });
   assert.match(created.message, /未覆盖原文件/);
   assert.doesNotMatch(created.message, /^已覆盖原文件并生效/);
-  assert.ok(created.state.nodes.some((node) => node.id === created.nodeId && node.name === '会议纪要（结构化修订稿）'));
+  assert.ok(created.state.nodes.some((node) => node.id === created.nodeId && node.name === planned.archive.title));
 
   const overwritten = applyAgentAction(state, userId, {
     type: 'confirm-archive',
@@ -216,6 +240,13 @@ test('file-revise without replaceNodeId does not claim overwrite', () => {
   });
   assert.equal(overwritten.message, '已覆盖原文件并生效。');
   assert.equal(overwritten.state.nodes.find((node) => node.id === REVIEW_DOC_SAMPLE)?.body, '覆盖后的正文');
+});
+
+test('archive card file-revise note distinguishes demo vs real overwrite', () => {
+  const panels = readFileSync(new URL('./AgentTurnPanels.jsx', import.meta.url), 'utf8');
+  assert.match(panels, /archive\.replaceNodeId/);
+  assert.match(panels, /未覆盖原文件（未实删文件）/);
+  assert.match(panels, /将覆盖原文件/);
 });
 
 test('library card title CSS avoids break-all for CJK names', () => {

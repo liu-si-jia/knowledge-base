@@ -35,6 +35,12 @@ export const REVIEW_DOC_LOGIC = 'doc-agent-logic-guide';
 export const REVIEW_DOC_SCENARIOS = 'doc-agent-scenarios-guide';
 export const REVIEW_DOC_SAMPLE = 'doc-agent-sample';
 
+export const PROTECTED_REVIEW_DOC_IDS = new Set([
+  REVIEW_DOC_TOOL,
+  REVIEW_DOC_LOGIC,
+  REVIEW_DOC_SCENARIOS,
+]);
+
 export const REVIEW_DOC_TITLES = {
   [REVIEW_DOC_TOOL]: 'Agent工具说明',
   [REVIEW_DOC_LOGIC]: 'Agent逻辑说明',

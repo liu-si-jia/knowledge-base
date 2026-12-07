@@ -1,5 +1,5 @@
 import { originalPosition, libraryType, contentTree } from './access.js';
-import { REVIEW_DOC_SAMPLE, REVIEW_LIBRARY_ID, REVIEW_LIBRARY_NAME, toolLabel } from './agentToolCatalog.js';
+import { PROTECTED_REVIEW_DOC_IDS, REVIEW_DOC_SAMPLE, REVIEW_LIBRARY_ID, REVIEW_LIBRARY_NAME, toolLabel } from './agentToolCatalog.js';
 
 const PERSONAL_ID = 'space-personal';
 const PERSONAL_NAME = '周宁的个人知识库';
@@ -530,6 +530,14 @@ export function planAgentTurn(state, userId, question, knowledge = []) {
     if (!items.length) {
       return baseTurn({ brandNote: '未能完成操作', body: '没有找到可删除的临时备忘。可先「恢复示例」再试。', tools: [tool('delete-nodes', '无对象', 'failed')] });
     }
+    const protectedHit = items.find((item) => PROTECTED_REVIEW_DOC_IDS.has(item.id));
+    if (protectedHit) {
+      return baseTurn({
+        brandNote: '未能完成操作',
+        body: `「${protectedHit.name}」是原型评审说明，不能删除。如需回收站样例，请复制「示例文稿」后再删副本。`,
+        tools: [tool('delete-nodes', '原型评审说明受保护', 'failed')],
+      });
+    }
     return baseTurn({
       brandNote: '等待你确认',
       body: '删除后将移入回收站，可在回收站恢复。',
@@ -554,6 +562,14 @@ export function planAgentTurn(state, userId, question, knowledge = []) {
     const target = (name && (findByName(owned, name) || findByName(nodes, name))) || note;
     if (!target) {
       return baseTurn({ brandNote: '未能完成操作', body: '没有找到要删除的内容。', tools: [tool('delete-nodes', '无对象', 'failed')] });
+    }
+    // Prefer pre-card intercept for protected review guides (N1 follow-up).
+    if (PROTECTED_REVIEW_DOC_IDS.has(target.id)) {
+      return baseTurn({
+        brandNote: '未能完成操作',
+        body: `「${target.name}」是原型评审说明，不能删除。如需回收站样例，请复制「示例文稿」后再删副本。`,
+        tools: [tool('delete-nodes', '原型评审说明受保护', 'failed')],
+      });
     }
     return baseTurn({
       brandNote: '等待你确认',
@@ -627,20 +643,21 @@ export function planAgentTurn(state, userId, question, knowledge = []) {
   }
 
   // File-type revise explanation path
+  // Demo path has no replaceNodeId / no source PDF node — creates a new structured doc on confirm.
   if (/文件型|覆盖原文件|PDF|PPT/.test(q) && /修订|写入|覆盖/.test(q)) {
     if (!targetMeta.asked || targetMeta.nonPersonal) {
       return askWhichPersonalLibrary(baseTurn, state, userId, targetMeta);
     }
     const draftId = `draft-${Date.now()}`;
     const title = '会议纪要（结构化修订稿）';
-    const summary = '将 PDF/PPT 修订为在线结构化文稿；确认后覆盖原件，原文件不再保留。';
-    const body = '确认后，这篇结构化文稿将覆盖原文件「季度汇报.pdf」，原 PDF/PPT 不再保留。\n\n一、结论\n二、待办';
+    const summary = '将 PDF/PPT 修订说明整理为在线结构化文稿。本轮无原文件样例，确认后新建文稿，未覆盖原文件（演示说明、未实删文件）。';
+    const body = '演示说明：本轮不预置「季度汇报.pdf」样例，确认后将新建结构化文稿，不会覆盖或删除任何原 PDF/PPT。\n\n一、结论\n二、待办';
     const top = dedupTop3(state, userId, title, body);
     const targetSpaceId = targetMeta.spaceId || space?.id || PERSONAL_ID;
     const targetSpace = state.spaces.find((item) => item.id === targetSpaceId) || space;
     return baseTurn({
       brandNote: '等待你确认',
-      body: '已生成结构化修订稿（待审）。本轮不预置 PDF 样例，可按提示理解覆盖规则。',
+      body: '已生成结构化修订稿（待审）。本轮无原 PDF/PPT 样例，确认后新建文稿，未覆盖原文件。',
       tools: [
         tool('dedup-search', `相似 Top ${top.length}`, 'success'),
         tool('propose-write', '已生成结构化修订稿（待审）', 'needs-confirm'),

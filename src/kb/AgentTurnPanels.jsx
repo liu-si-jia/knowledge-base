@@ -224,7 +224,9 @@ export function AgentArchiveConfirm({
         <div className="agent-archive-expand">
           {archive.fileRevise?.fileName ? (
             <p className="agent-file-revise-note">
-              {`确认后，这篇结构化文稿将覆盖原文件「${archive.fileRevise.fileName}」，原 PDF/PPT 不再保留。`}
+              {archive.replaceNodeId
+                ? `确认后，这篇结构化文稿将覆盖原文件「${archive.fileRevise.fileName}」，原 PDF/PPT 不再保留。`
+                : `演示说明：本轮无原文件「${archive.fileRevise.fileName}」样例，确认后新建结构化文稿，未覆盖原文件（未实删文件）。`}
             </p>
           ) : null}
           <textarea
