@@ -184,6 +184,15 @@ function buildMergedBody(sources) {
   )).join('\n\n---\n\n');
 }
 
+function sanitizeSplitTitle(raw, fallback) {
+  const cleaned = String(raw || '')
+    .replace(/[\\/:*?"<>|]/g, '·')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 40);
+  return cleaned || fallback;
+}
+
 function planSplitParts(source) {
   const body = String(source.body || '');
   const headingRe = /^(#{1,3}\s+.+|[一二三四五六七八九十]+[、.].+|第[一二三四五六七八九十]+[章节].+)$/gm;
@@ -193,7 +202,7 @@ function planSplitParts(source) {
     for (let i = 0; i < matches.length; i += 1) {
       const start = matches[i].index;
       const end = i + 1 < matches.length ? matches[i + 1].index : body.length;
-      const title = matches[i][0].replace(/^#+\s*/, '').trim().slice(0, 40) || `章节 ${i + 1}`;
+      const title = sanitizeSplitTitle(matches[i][0].replace(/^#+\s*/, ''), `章节 ${i + 1}`);
       parts.push({
         id: `split-part-${i + 1}`,
         title,
@@ -207,7 +216,7 @@ function planSplitParts(source) {
     if (chunks.length >= 2) {
       parts = chunks.slice(0, 8).map((chunk, index) => ({
         id: `split-part-${index + 1}`,
-        title: `${source.name} · 第 ${index + 1} 篇`,
+        title: sanitizeSplitTitle(`${source.name} · 第 ${index + 1} 篇`, `第 ${index + 1} 篇`),
         body: chunk,
         selected: true,
         expanded: false,
