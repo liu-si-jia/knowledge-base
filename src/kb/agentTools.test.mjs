@@ -2,21 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AGENT_TOOL_CATALOG, PROTECTED_REVIEW_DOC_IDS, REVIEW_DOC_LOGIC, REVIEW_DOC_SAMPLE, REVIEW_DOC_SCENARIOS, REVIEW_DOC_TOOL, REVIEW_DOC_TITLES, REVIEW_LIBRARY_ID } from './agentToolCatalog.js';
 import { seedState, normalizeState, resetState } from './store.js';
-import { planAgentTurn, rewriteArchiveDraft } from './agentPlanner.js';
+import { planAgentTurn, rewriteArchiveDraft, rewriteSuggestMerge, rewriteSuggestSplit } from './agentPlanner.js';
 import { applyAgentAction } from './agentApply.js';
 import { searchKnowledge } from './knowledgeSearch.js';
 import { readFileSync } from 'node:fs';
 
 const userId = 'zhou-ning';
 
-test('catalog has 21 tool ids without restore/permanent-delete/delete-library', () => {
-  assert.equal(AGENT_TOOL_CATALOG.length, 21);
+test('catalog has 24 tool ids without restore/permanent-delete/delete-library', () => {
+  assert.equal(AGENT_TOOL_CATALOG.length, 24);
   assert.deepEqual(AGENT_TOOL_CATALOG.map((tool) => tool.id), [
     'list-nodes', 'search-kb', 'open-doc', 'get-meta', 'locate-node',
     'create-doc', 'create-folder', 'create-personal-library', 'upload-files',
     'rename-node', 'move-nodes', 'copy-nodes', 'delete-nodes',
     'download-node', 'print-node', 'favorite-node', 'pin-item', 'update-library',
-    'propose-write', 'dedup-search', 'rewrite-draft',
+    'propose-write', 'append-to-doc', 'merge-docs', 'split-doc', 'dedup-search', 'rewrite-draft',
   ]);
 });
 
@@ -138,6 +138,7 @@ test('suggest-create content appends into existing file without creating node', 
   let state = seedState();
   const plan = planAgentTurn(state, userId, '在「示例文稿」追加一段结论', []);
   assert.equal(plan.suggestCreate?.kind, 'into-file');
+  assert.equal(plan.tools?.[0]?.id, 'append-to-doc');
   assert.equal(plan.suggestCreate.insertAt, '文件末尾');
   assert.ok(plan.suggestCreate.targetNodeId);
   assert.equal(plan.suggestCreate.destination, null);
@@ -265,6 +266,8 @@ test('suggest-create file-revise note avoids false overwrite', () => {
   assert.match(panels, /agent-suggest-revise/);
   assert.match(panels, /agent-modify-result/);
   assert.match(panels, /agent-conflict-card/);
+  assert.match(panels, /agent-suggest-merge/);
+  assert.match(panels, /agent-suggest-split/);
 });
 
 test('library card title CSS avoids break-all for CJK names', () => {
@@ -322,4 +325,113 @@ test('stale move destination asks to reselect instead of creating folder', () =>
     }),
     /所选文件夹已失效，请重新选择/,
   );
+});
+
+
+
+test('merge-docs plans card, create/replace accept, regenerate keeps draftId', () => {
+  let state = seedState();
+  const under = planAgentTurn(state, userId, '合并「临时备忘甲」', []);
+  assert.equal(under.suggestMerge, null);
+  assert.match(under.body, /2～3|选择 2/);
+  const plan = planAgentTurn(state, userId, '把「临时备忘甲」和「临时备忘乙」合成一篇', []);
+  assert.ok(plan.suggestMerge);
+  assert.equal(plan.tools[0].id, 'merge-docs');
+  assert.equal(plan.suggestMerge.sources.length, 2);
+  assert.equal(plan.suggestMerge.lockSpaceId, plan.suggestMerge.sources[0].spaceId);
+  const draftId = plan.suggestMerge.draftId;
+  const created = applyAgentAction(state, userId, {
+    type: 'accept-suggest-merge',
+    mode: 'create',
+    title: '临时备忘合并稿',
+    body: plan.suggestMerge.body,
+    sourceIds: plan.suggestMerge.sources.map((item) => item.id),
+    targetSpaceId: plan.suggestMerge.destination.spaceId,
+    parentId: plan.suggestMerge.destination.parentId || '',
+    pathLabel: plan.suggestMerge.destination.pathLabel,
+  });
+  state = created.state;
+  assert.ok(state.nodes.some((node) => node.name === '临时备忘合并稿' && !node.deletedAt));
+  assert.ok(state.nodes.some((node) => node.name === '临时备忘甲' && !node.deletedAt));
+  assert.match(created.message, /已合并为/);
+
+  const again = planAgentTurn(state, userId, '把「临时备忘甲」和「临时备忘丙」合成一篇', []);
+  const replaced = applyAgentAction(state, userId, {
+    type: 'accept-suggest-merge',
+    mode: 'replace',
+    body: again.suggestMerge.body,
+    sourceIds: again.suggestMerge.sources.map((item) => item.id),
+    replaceNodeId: again.suggestMerge.sources[0].id,
+    trashOtherSources: false,
+  });
+  state = replaced.state;
+  const target = state.nodes.find((node) => node.id === again.suggestMerge.sources[0].id);
+  assert.equal(target.body, again.suggestMerge.body);
+  assert.match(replaced.message, /整篇替换/);
+  const rewritten = rewriteSuggestMerge(again.suggestMerge, '更短', state);
+  assert.equal(rewritten.draftId, again.suggestMerge.draftId);
+  assert.equal(rewritten.status, 'open');
+});
+
+test('split-doc plans card, accepts selected once, truncates >6, regenerate keeps draftId', () => {
+  let state = seedState();
+  const plan = planAgentTurn(state, userId, '把「完整的用户使用场景说明」按章节拆成多篇', []);
+  assert.ok(plan.suggestSplit);
+  assert.equal(plan.tools[0].id, 'split-doc');
+  assert.ok(plan.suggestSplit.parts.length >= 2);
+  assert.ok(plan.suggestSplit.parts.length <= 6);
+  assert.equal(plan.suggestSplit.lockSpaceId, plan.suggestSplit.destination.spaceId);
+  if (plan.suggestSplit.truncated) assert.match(plan.suggestSplit.truncateNote || plan.body, /最多|前 6|6 篇/);
+  const draftId = plan.suggestSplit.draftId;
+  const selected = plan.suggestSplit.parts.filter((part) => part.selected !== false).slice(0, 2);
+  const before = state.nodes.filter((node) => !node.deletedAt).length;
+  const accepted = applyAgentAction(state, userId, {
+    type: 'accept-suggest-split',
+    sourceId: plan.suggestSplit.sourceId,
+    parts: selected,
+    trashSource: false,
+    targetSpaceId: plan.suggestSplit.destination.spaceId,
+    parentId: plan.suggestSplit.destination.parentId || '',
+    pathLabel: plan.suggestSplit.destination.pathLabel,
+  });
+  state = accepted.state;
+  assert.equal(state.nodes.filter((node) => !node.deletedAt).length, before + selected.length);
+  assert.ok(state.nodes.find((node) => node.id === plan.suggestSplit.sourceId && !node.deletedAt));
+  const rewritten = rewriteSuggestSplit(plan.suggestSplit, '更短');
+  assert.equal(rewritten.draftId, draftId);
+  assert.deepEqual(rewritten.parts.map((part) => part.title), plan.suggestSplit.parts.map((part) => part.title));
+});
+
+test('append-to-doc anchor miss falls back to end', () => {
+  let state = seedState();
+  const plan = planAgentTurn(state, userId, '把这段补到「示例文稿」第三章之后吧，你觉得呢', []);
+  assert.equal(plan.suggestCreate?.kind, 'into-file');
+  assert.equal(plan.tools[0].id, 'append-to-doc');
+  assert.equal(plan.suggestCreate.anchorFallback, true);
+  assert.match(plan.suggestCreate.insertAt, /原锚点未找到|文件末尾/);
+  const targetId = plan.suggestCreate.targetNodeId;
+  const before = state.nodes.find((node) => node.id === targetId).body;
+  const accepted = applyAgentAction(state, userId, {
+    type: 'accept-suggest-create',
+    kind: 'into-file',
+    targetNodeId: targetId,
+    body: plan.suggestCreate.body,
+    anchor: plan.suggestCreate.anchor,
+    anchorFallback: true,
+    insertAt: plan.suggestCreate.insertAt,
+  });
+  const after = accepted.state.nodes.find((node) => node.id === targetId).body;
+  assert.ok(after.startsWith(before.trim()) || after.includes(before.slice(0, 20)));
+  assert.match(after, /【新增段落】/);
+});
+
+test('N1 merge/split verbs beat C modify path', () => {
+  const state = seedState();
+  const merge = planAgentTurn(state, userId, '修改「临时备忘甲」，把它和「临时备忘乙」合成一篇', []);
+  assert.ok(merge.suggestMerge);
+  assert.equal(merge.modifyResult, null);
+  const split = planAgentTurn(state, userId, '修改「完整的用户使用场景说明」，把它拆成几篇', []);
+  assert.ok(split.suggestSplit);
+  assert.equal(split.modifyResult, null);
+  assert.equal(split.autoApply, null);
 });

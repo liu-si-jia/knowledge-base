@@ -70,8 +70,9 @@ export default function AgentDestTree({
   disabled = false,
   blockedIds = [],
   open: forceOpen,
+  lockSpaceId = '',
 }) {
-  const spaces = useMemo(() => personalSpacesForUser(state, userId), [state, userId]);
+  const spaces = useMemo(() => personalSpacesForUser(state, userId, lockSpaceId), [state, userId, lockSpaceId]);
   const [panelOpen, setPanelOpen] = useState(false);
   const [expanded, setExpanded] = useState(() => new Set(value?.spaceId ? [value.spaceId] : []));
   const [query, setQuery] = useState('');
@@ -129,7 +130,7 @@ export default function AgentDestTree({
             />
           ) : null}
           {!spaces.length ? (
-            <p className="agent-dest-empty">当前没有可写入的个人知识库。</p>
+            <p className="agent-dest-empty">{lockSpaceId ? '源所在个人知识库不可用。' : '当前没有可写入的个人知识库。'}</p>
           ) : !filteredSpaces.length ? (
             <p className="agent-dest-empty">没有匹配的库或文件夹。</p>
           ) : filteredSpaces.map((space) => {

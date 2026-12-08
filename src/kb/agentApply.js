@@ -184,7 +184,22 @@ export function applyAgentAction(state, userId, payload) {
         const node = state.nodes.find((item) => item.id === payload.targetNodeId && !item.deletedAt);
         if (!node) throw Error('要追加内容的文件已不存在');
         assertPersonalSpace(state, node.spaceId, userId);
-        const nextBody = `${String(node.body || '').trim()}\n\n${body}`.trim();
+        const current = String(node.body || '');
+        const chunk = String(body || '').trim();
+        let nextBody;
+        const anchor = String(payload.anchor || '').trim();
+        const forceEnd = payload.anchorFallback || payload.insertAt?.includes('原锚点未找到');
+        if (anchor && !forceEnd) {
+          const idx = current.indexOf(anchor);
+          if (idx >= 0) {
+            const end = idx + anchor.length;
+            nextBody = `${current.slice(0, end)}\n\n${chunk}${current.slice(end)}`.trim();
+          } else {
+            nextBody = `${current.trim()}\n\n${chunk}`.trim();
+          }
+        } else {
+          nextBody = `${current.trim()}\n\n${chunk}`.trim();
+        }
         const nodes = state.nodes.map((item) => (
           item.id === node.id ? { ...item, body: nextBody, updatedAt: now() } : item
         ));
@@ -247,6 +262,122 @@ export function applyAgentAction(state, userId, payload) {
       return { state: { ...state, nodes }, nodeId: node.id, message: `已按你的指定修改「${name}」，现在可以搜索到。` };
     }
 
+    case 'accept-suggest-merge': {
+      const mode = payload.mode || 'create';
+      const body = String(payload.body || '').trim();
+      if (!body) throw Error('合并正文为空');
+      const sourceIds = [...new Set(payload.sourceIds || [])];
+      if (sourceIds.length < 2 || sourceIds.length > 3) throw Error('请选择 2～3 篇文稿再合并');
+      const sources = sourceIds.map((id) => {
+        const node = state.nodes.find((item) => item.id === id && !item.deletedAt);
+        if (!node) throw Error('部分源文件已失效');
+        if (node.type === 'folder' || node.format === 'file') throw Error('只能合并文稿');
+        return node;
+      });
+      const spaceId = sources[0].spaceId;
+      if (sources.some((node) => node.spaceId !== spaceId)) throw Error('只能合并同一人个人知识库内的文稿');
+      assertPersonalSpace(state, spaceId, userId);
+      if (mode === 'replace') {
+        const targetId = payload.replaceNodeId;
+        if (!targetId || !sourceIds.includes(targetId)) throw Error('覆盖目标无效');
+        const target = sources.find((node) => node.id === targetId);
+        if (!target) throw Error('覆盖目标已不存在');
+        let next = {
+          ...state,
+          nodes: state.nodes.map((item) => (
+            item.id === targetId ? { ...item, body, updatedAt: now() } : item
+          )),
+        };
+        if (payload.trashOtherSources) {
+          for (const id of sourceIds) {
+            if (id === targetId) continue;
+            if (PROTECTED_REVIEW_DOC_IDS.has(id)) throw Error('含受保护说明文档，不能移入回收站');
+            next = deleteContent(next, id, userId);
+          }
+        }
+        return {
+          state: next,
+          nodeId: targetId,
+          message: `已用合并结果整篇替换「${target.name}」。`,
+        };
+      }
+      const title = validateContentName(payload.title || '合并稿');
+      const parentId = payload.parentId || '';
+      if (parentId) {
+        const folder = state.nodes.find((item) => item.id === parentId && item.type === 'folder' && !item.deletedAt);
+        if (!folder || folder.spaceId !== spaceId) throw Error('所选文件夹已失效，请重新选择');
+      }
+      const created = createContent(state, {
+        spaceId: payload.targetSpaceId || spaceId,
+        parentId,
+        format: 'doc',
+        name: title,
+      }, userId);
+      const patched = {
+        ...created.state,
+        nodes: created.state.nodes.map((node) => (node.id === created.node.id ? { ...node, body } : node)),
+      };
+      const path = payload.pathLabel || state.spaces.find((s) => s.id === (payload.targetSpaceId || spaceId))?.name || '';
+      return {
+        state: patched,
+        nodeId: created.node.id,
+        message: `已合并为「${title}」并写入「${path}」。`,
+      };
+    }
+    case 'accept-suggest-split': {
+      const source = state.nodes.find((item) => item.id === payload.sourceId && !item.deletedAt);
+      if (!source) throw Error('源文件已失效，整单未落库');
+      assertPersonalSpace(state, source.spaceId, userId);
+      const spaceId = payload.targetSpaceId || source.spaceId;
+      if (spaceId !== source.spaceId) throw Error('只能拆分到源所在个人知识库');
+      assertPersonalSpace(state, spaceId, userId);
+      const parentId = payload.parentId || '';
+      if (parentId) {
+        const folder = state.nodes.find((item) => item.id === parentId && item.type === 'folder' && !item.deletedAt);
+        if (!folder || folder.spaceId !== spaceId) throw Error('目标位置已失效，整单未落库');
+      }
+      const parts = (payload.parts || []).filter((part) => part && part.selected !== false);
+      if (!parts.length) throw Error('请至少勾选 1 篇再接受');
+      const titles = parts.map((part) => validateContentName(part.title || ''));
+      const lowered = titles.map((title) => title.toLocaleLowerCase());
+      if (new Set(lowered).size !== lowered.length) throw Error('拆分结果存在同名，整单未落库');
+      for (const title of titles) {
+        const clash = state.nodes.some((node) => (
+          !node.deletedAt
+          && node.spaceId === spaceId
+          && (node.parentId || '') === parentId
+          && node.name.trim().toLocaleLowerCase() === title.toLocaleLowerCase()
+        ));
+        if (clash) throw Error(`当前目录已有同名内容「${title}」，整单未落库`);
+      }
+      let next = state;
+      const createdIds = [];
+      for (let i = 0; i < parts.length; i += 1) {
+        const part = parts[i];
+        const created = createContent(next, {
+          spaceId,
+          parentId,
+          format: 'doc',
+          name: titles[i],
+        }, userId);
+        next = {
+          ...created.state,
+          nodes: created.state.nodes.map((node) => (
+            node.id === created.node.id ? { ...node, body: String(part.body || '') } : node
+          )),
+        };
+        createdIds.push(created.node.id);
+      }
+      if (payload.trashSource) {
+        if (PROTECTED_REVIEW_DOC_IDS.has(source.id)) throw Error('源文件为受保护说明文档，不能移入回收站');
+        next = deleteContent(next, source.id, userId);
+      }
+      return {
+        state: next,
+        nodeIds: createdIds,
+        message: `已拆分并新建 ${createdIds.length} 篇到「${payload.pathLabel || ''}」。`.replace(/到「」/, '完成'),
+      };
+    }
     default:
       throw Error(`不支持的操作：${payload.type}`);
   }

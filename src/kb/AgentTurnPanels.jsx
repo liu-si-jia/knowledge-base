@@ -380,4 +380,6 @@ export {
   AgentSuggestRevise,
   AgentModifyResult,
   AgentConflictCard,
+  AgentSuggestMerge,
+  AgentSuggestSplit,
 } from './agentWritePanels.jsx';

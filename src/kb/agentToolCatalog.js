@@ -16,9 +16,12 @@ export const AGENT_TOOL_CATALOG = [
   { id: 'print-node', name: '打印', confirm: 'direct', human: '打印' },
   { id: 'favorite-node', name: '收藏', confirm: 'direct', human: '收藏/取消收藏' },
   { id: 'pin-item', name: '置顶', confirm: 'direct', human: '内容或库置顶' },
-  { id: 'update-library', name: '知识库设置', confirm: 'suggest', human: '知识库设置' },  { id: 'propose-write', name: '提议写入', confirm: 'archive', human: '对话沉淀写入（待审）' },
+  { id: 'update-library', name: '知识库设置', confirm: 'suggest', human: '知识库设置' },  { id: 'propose-write', name: '提议写入', confirm: 'suggest', human: '建议新增文件' },
+  { id: 'append-to-doc', name: '文件内追加', confirm: 'suggest', human: '往已有文件追加/插入' },
+  { id: 'merge-docs', name: '合并文稿', confirm: 'suggest', human: '合并 2～3 篇' },
+  { id: 'split-doc', name: '拆分入库', confirm: 'suggest', human: '一篇拆成多篇新建' },
   { id: 'dedup-search', name: '查重', confirm: 'direct', human: '相似内容检索' },
-  { id: 'rewrite-draft', name: '退回重写', confirm: 'direct', human: '打回后覆盖同一待审稿' },
+  { id: 'rewrite-draft', name: '退回重写', confirm: 'direct', human: '重新生成建议稿' },
 ];
 
 export const AGENT_TOOL_BY_ID = Object.fromEntries(AGENT_TOOL_CATALOG.map((tool) => [tool.id, tool]));

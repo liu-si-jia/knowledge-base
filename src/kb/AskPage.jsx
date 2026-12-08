@@ -24,12 +24,12 @@ import {
 } from './askAiFollowups.js';
 import {
   agentDelay, applyAgentAction, finalizeAgentMessage, markToolFinished, markToolsRunning,
-  planAndBuildTurn, rewriteSuggestRevise, rewriteArchiveDraft,
+  planAndBuildTurn, rewriteSuggestRevise, rewriteArchiveDraft, rewriteSuggestMerge, rewriteSuggestSplit,
 } from './agentTurnRuntime.js';
 import {
   AgentClarify, AgentConflictCard, AgentDedupPanel, AgentDocSegments, AgentListResult,
   AgentModifyResult, AgentOpConfirm, AgentPreviewBlock, AgentSearchResult,
-  AgentSuggestCreate, AgentSuggestRevise, AgentToolRail,
+  AgentSuggestCreate, AgentSuggestRevise, AgentSuggestMerge, AgentSuggestSplit, AgentToolRail,
 } from './AgentTurnPanels.jsx';
 import AskHistoryPanel from './AskHistoryPanel.jsx';
 import AskKnowledgePicker from './AskKnowledgePicker.jsx';
@@ -305,8 +305,14 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
         });
         setNotice(result.message);
       } catch (error) {
-        patchMessage(turnId, (item) => ({ ...item, agent: { ...item.agent, busy: false } }));
-        setNotice(error.message || '操作失败');
+        const message = error.message || '操作失败';
+        patchMessage(turnId, (item) => {
+          const agent = { ...(item.agent || {}), busy: false };
+          if (agent.suggestMerge?.status === 'open') agent.suggestMerge = { ...agent.suggestMerge, error: message };
+          if (agent.suggestSplit?.status === 'open') agent.suggestSplit = { ...agent.suggestSplit, error: message };
+          return { ...item, agent };
+        });
+        setNotice(message);
       }
     }, agentDelay(400, 800));
   };
@@ -906,12 +912,102 @@ function ThreadTurn({ item, state, userId, onOpen, answerAllowed, copied, onCopy
                   targetSpaceId: agent.suggestCreate.destination?.spaceId,
                   parentId: agent.suggestCreate.destination?.parentId || '',
                   fileRevise: agent.suggestCreate.fileRevise,
+                  anchor: agent.suggestCreate.anchor,
+                  anchorFallback: agent.suggestCreate.anchorFallback,
+                  insertAt: agent.suggestCreate.insertAt,
                 }, (current, result) => ({
                   ...current,
                   suggestCreate: { ...current.suggestCreate, status: 'accepted', nodeId: result.nodeId },
                   brandNote: '已写入个人知识库',
                   body: result.message,
                   success: { text: result.message, nodeId: result.nodeId },
+                }))}
+              />
+            ) : null}
+                        {agent?.suggestMerge ? (
+              <AgentSuggestMerge
+                card={agent.suggestMerge}
+                state={state}
+                userId={userId}
+                busy={!!agent.busy}
+                onOpen={onOpen}
+                onChange={(partial) => patchAgent({ suggestMerge: { ...agent.suggestMerge, ...partial, error: '' } })}
+                onReject={() => patchAgent({
+                  suggestMerge: { ...agent.suggestMerge, status: 'rejected', feedbackOpen: false },
+                  brandNote: '未写入',
+                  body: '你已拒绝本次合并。',
+                })}
+                onRegenerate={(feedback) => {
+                  const rewritten = rewriteSuggestMerge(agent.suggestMerge, feedback, state);
+                  patchAgent({
+                    suggestMerge: rewritten,
+                    brandNote: '等待你确认',
+                    body: '已按你的意见重新生成合并稿，请再次确认。',
+                    tools: [
+                      ...(agent.tools || []).filter((tool) => tool.id !== 'rewrite-draft'),
+                      { id: 'rewrite-draft', name: '退回重写', summary: '已覆盖同一稿', status: 'success', elapsed: '1.0s' },
+                    ],
+                  });
+                }}
+                onAccept={() => onAgentApply({
+                  type: 'accept-suggest-merge',
+                  mode: agent.suggestMerge.mode || 'create',
+                  title: agent.suggestMerge.title,
+                  body: agent.suggestMerge.body,
+                  sourceIds: (agent.suggestMerge.sources || []).map((row) => row.id),
+                  replaceNodeId: agent.suggestMerge.replaceNodeId,
+                  trashOtherSources: !!agent.suggestMerge.trashOtherSources,
+                  targetSpaceId: agent.suggestMerge.destination?.spaceId || agent.suggestMerge.lockSpaceId,
+                  parentId: agent.suggestMerge.destination?.parentId || '',
+                  pathLabel: agent.suggestMerge.destination?.pathLabel || '',
+                }, (current, result) => ({
+                  ...current,
+                  suggestMerge: { ...current.suggestMerge, status: 'accepted', nodeId: result.nodeId, error: '' },
+                  brandNote: '已写入个人知识库',
+                  body: result.message,
+                  success: { text: result.message, nodeId: result.nodeId },
+                }))}
+              />
+            ) : null}
+            {agent?.suggestSplit ? (
+              <AgentSuggestSplit
+                card={agent.suggestSplit}
+                state={state}
+                userId={userId}
+                busy={!!agent.busy}
+                onOpen={onOpen}
+                onChange={(partial) => patchAgent({ suggestSplit: { ...agent.suggestSplit, ...partial, error: '' } })}
+                onReject={() => patchAgent({
+                  suggestSplit: { ...agent.suggestSplit, status: 'rejected', feedbackOpen: false },
+                  brandNote: '未写入',
+                  body: '你已拒绝本次拆分。',
+                })}
+                onRegenerate={(feedback) => {
+                  const rewritten = rewriteSuggestSplit(agent.suggestSplit, feedback);
+                  patchAgent({
+                    suggestSplit: rewritten,
+                    brandNote: '等待你确认',
+                    body: '已按你的意见重新生成拆分结果，请再次确认。',
+                    tools: [
+                      ...(agent.tools || []).filter((tool) => tool.id !== 'rewrite-draft'),
+                      { id: 'rewrite-draft', name: '退回重写', summary: '已覆盖同一稿', status: 'success', elapsed: '1.0s' },
+                    ],
+                  });
+                }}
+                onAccept={() => onAgentApply({
+                  type: 'accept-suggest-split',
+                  sourceId: agent.suggestSplit.sourceId,
+                  parts: (agent.suggestSplit.parts || []).filter((part) => part.selected !== false),
+                  trashSource: !!agent.suggestSplit.trashSource,
+                  targetSpaceId: agent.suggestSplit.destination?.spaceId || agent.suggestSplit.lockSpaceId,
+                  parentId: agent.suggestSplit.destination?.parentId || '',
+                  pathLabel: agent.suggestSplit.destination?.pathLabel || '',
+                }, (current, result) => ({
+                  ...current,
+                  suggestSplit: { ...current.suggestSplit, status: 'accepted', nodeIds: result.nodeIds || [], error: '' },
+                  brandNote: '已写入个人知识库',
+                  body: result.message,
+                  success: { text: result.message, nodeIds: result.nodeIds },
                 }))}
               />
             ) : null}

@@ -97,6 +97,8 @@ function baseTurn({ brandNote, body, tools, extras = {}, ...rest }) {
     suggestRevise: null,
     modifyResult: null,
     conflictCard: null,
+    suggestMerge: null,
+    suggestSplit: null,
     ...extras,
     ...rest,
   };
@@ -169,6 +171,64 @@ function resolveNamedDestination(state, userId, destName) {
     };
   }
   return null;
+}
+
+
+function isDocLike(node) {
+  return node && node.type !== 'folder' && node.format !== 'file';
+}
+
+function buildMergedBody(sources) {
+  return sources.map((node, index) => (
+    `## ${index + 1}. ${node.name}\n\n${String(node.body || '').trim() || '（原文为空）'}`
+  )).join('\n\n---\n\n');
+}
+
+function planSplitParts(source) {
+  const body = String(source.body || '');
+  const headingRe = /^(#{1,3}\s+.+|[一二三四五六七八九十]+[、.].+|第[一二三四五六七八九十]+[章节].+)$/gm;
+  const matches = [...body.matchAll(headingRe)];
+  let parts = [];
+  if (matches.length >= 2) {
+    for (let i = 0; i < matches.length; i += 1) {
+      const start = matches[i].index;
+      const end = i + 1 < matches.length ? matches[i + 1].index : body.length;
+      const title = matches[i][0].replace(/^#+\s*/, '').trim().slice(0, 40) || `章节 ${i + 1}`;
+      parts.push({
+        id: `split-part-${i + 1}`,
+        title,
+        body: body.slice(start, end).trim(),
+        selected: true,
+        expanded: false,
+      });
+    }
+  } else {
+    const chunks = body.split(/\n{2,}/).map((item) => item.trim()).filter(Boolean);
+    if (chunks.length >= 2) {
+      parts = chunks.slice(0, 8).map((chunk, index) => ({
+        id: `split-part-${index + 1}`,
+        title: `${source.name} · 第 ${index + 1} 篇`,
+        body: chunk,
+        selected: true,
+        expanded: false,
+      }));
+    }
+  }
+  const truncated = parts.length > 6;
+  const shown = parts.slice(0, 6);
+  return { parts: shown, truncated, plannedCount: parts.length };
+}
+
+function defaultDestForSources(state, sources) {
+  const first = sources[0];
+  const spaceId = first.spaceId;
+  const parentIds = [...new Set(sources.map((node) => node.parentId || ''))];
+  const parentId = parentIds.length === 1 ? parentIds[0] : '';
+  return {
+    spaceId,
+    parentId,
+    pathLabel: destinationPathLabel(state, spaceId, parentId),
+  };
 }
 
 export function planAgentTurn(state, userId, question, knowledge = []) {
@@ -698,8 +758,155 @@ export function planAgentTurn(state, userId, question, knowledge = []) {
     });
   }
 
-  // User-specified modify → C (direct apply, no confirm)
-  if ((/把[「"].+[」"]\s*(改成|改为|更新为)|修改[「"].+[」"]|更新文档[「"]/.test(q) || /指定修改/.test(q)) && /「|“|"/.test(q)) {
+  // Merge docs → suggestMerge (N1: before C/B/A)
+  if (/合并|合成一篇|合成一稿|合成一份|合并成/.test(q)) {
+    const names = quotedParts(q).map((part) => part.name);
+    const owned = ownedPersonalNodes(state, userId);
+    let sources = names
+      .map((name) => findByName(owned, name) || findByName(nodes, name) || state.nodes.find((node) => node.name === name && !node.deletedAt))
+      .filter(Boolean);
+    const ignored = [];
+    sources = sources.filter((node) => {
+      if (!isDocLike(node)) {
+        ignored.push(node.name);
+        return false;
+      }
+      return true;
+    });
+    // de-dup by id while keeping order
+    const seen = new Set();
+    sources = sources.filter((node) => {
+      if (seen.has(node.id)) return false;
+      seen.add(node.id);
+      return true;
+    });
+    if (!names.length) {
+      // fallback demo pair when AI/user says merge without quotes
+      const sample = state.nodes.find((node) => node.id === REVIEW_DOC_SAMPLE && !node.deletedAt);
+      const noteDoc = note;
+      sources = [sample, noteDoc].filter(Boolean);
+    }
+    if (sources.length < 2) {
+      return baseTurn({
+        brandNote: '未能完成操作',
+        body: '请选择 2～3 篇文稿再合并。',
+        tools: [tool('merge-docs', '源数量不足', 'failed')],
+      });
+    }
+    if (sources.length > 3) {
+      return baseTurn({
+        brandNote: '未能完成操作',
+        body: '一次最多合并 3 篇，请拆开处理。',
+        tools: [tool('merge-docs', '超过 3 篇', 'failed')],
+      });
+    }
+    const spaceIds = [...new Set(sources.map((node) => node.spaceId))];
+    if (spaceIds.length > 1) {
+      return baseTurn({
+        brandNote: '未能完成操作',
+        body: '只能合并同一人个人知识库内的文稿。',
+        tools: [tool('merge-docs', '跨库不可用', 'failed')],
+      });
+    }
+    const dest = defaultDestForSources(state, sources);
+    const title = `${sources[0].name}（合并稿）`;
+    const body = buildMergedBody(sources);
+    const ignoreNote = ignored.length ? `\n已忽略非文稿：${ignored.join('、')}。` : '';
+    return baseTurn({
+      brandNote: '等待你确认',
+      body: `已生成合并建议（${sources.length} 篇）。接受后按你选择的落库方式立即生效，无待审。${ignoreNote}`,
+      tools: [tool('merge-docs', '建议合并待确认', 'needs-confirm')],
+      suggestMerge: {
+        status: 'open',
+        draftId: `draft-merge-${sources.map((node) => node.id).join('-')}`,
+        sources: sources.map((node) => ({
+          id: node.id,
+          name: node.name,
+          spaceId: node.spaceId,
+          protected: PROTECTED_REVIEW_DOC_IDS.has(node.id),
+        })),
+        title,
+        generatedTitle: title,
+        body,
+        expanded: true,
+        mode: 'create',
+        replaceNodeId: sources[0].id,
+        trashOtherSources: false,
+        destination: dest,
+        lockSpaceId: dest.spaceId,
+        titleDirty: false,
+        feedbackOpen: false,
+        feedback: '',
+        notice: '',
+      },
+    });
+  }
+
+  // Split doc → suggestSplit (N1: before C/B/A)
+  if (/拆分|拆成多篇|按章节拆|拆开入库|拆成几篇/.test(q)) {
+    const name = (q.match(/[「"]([^」"]+)[」"]/) || [])[1];
+    const owned = ownedPersonalNodes(state, userId);
+    let target = name
+      ? (findByName(owned, name) || findByName(nodes, name) || state.nodes.find((node) => node.name === name && !node.deletedAt))
+      : null;
+    if (!target && /完整的用户使用场景说明|场景说明/.test(q)) {
+      target = state.nodes.find((node) => node.id === 'doc-agent-scenarios-guide' && !node.deletedAt);
+    }
+    if (!target) {
+      target = state.nodes.find((node) => node.id === 'doc-agent-scenarios-guide' && !node.deletedAt)
+        || state.nodes.find((node) => node.id === REVIEW_DOC_SAMPLE && !node.deletedAt)
+        || note;
+    }
+    if (!target || !isDocLike(target)) {
+      return baseTurn({
+        brandNote: '未能完成操作',
+        body: '没有找到可拆分的文稿。',
+        tools: [tool('split-doc', '无对象', 'failed')],
+      });
+    }
+    const planned = planSplitParts(target);
+    if (planned.parts.length < 2) {
+      return baseTurn({
+        brandNote: '未能完成操作',
+        body: `「${target.name}」暂拆不出 ≥2 篇，可改用建议修订或新增单篇。`,
+        tools: [tool('split-doc', '无法拆出多篇', 'failed')],
+      });
+    }
+    const dest = {
+      spaceId: target.spaceId,
+      parentId: target.parentId || '',
+      pathLabel: destinationPathLabel(state, target.spaceId, target.parentId || ''),
+    };
+    const truncateNote = planned.truncated
+      ? `规划可拆 ${planned.plannedCount} 篇，卡面最多展示前 6 篇。`
+      : '';
+    return baseTurn({
+      brandNote: '等待你确认',
+      body: `已按大纲拆分「${target.name}」为 ${planned.parts.length} 篇建议。勾选后一次落库，无待审。${truncateNote ? ` ${truncateNote}` : ''}`,
+      tools: [tool('split-doc', '建议拆分待确认', 'needs-confirm')],
+      suggestSplit: {
+        status: 'open',
+        draftId: `draft-split-${target.id}`,
+        sourceId: target.id,
+        sourceName: target.name,
+        sourceProtected: PROTECTED_REVIEW_DOC_IDS.has(target.id),
+        parts: planned.parts,
+        truncated: planned.truncated,
+        plannedCount: planned.plannedCount,
+        truncateNote,
+        trashSource: false,
+        destination: dest,
+        lockSpaceId: dest.spaceId,
+        feedbackOpen: false,
+        feedback: '',
+        notice: '',
+        error: '',
+      },
+    });
+  }
+
+    // User-specified modify → C (direct apply, no confirm)
+  if ((/把[「"].+[」"]\s*(改成|改为|更新为)|修改[「"].+[」"]|更新文档[「"]/.test(q) || /指定修改/.test(q)) && /「|“|"/.test(q) && !/拆分|拆成|合并|合成一篇/.test(q)) {
     const name = (q.match(/[「"]([^」"]+)[」"]/) || [])[1];
     const target = (name && (findByName(ownedPersonalNodes(state, userId), name) || findByName(nodes, name))) || note;
     if (!target) {
@@ -786,21 +993,37 @@ export function planAgentTurn(state, userId, question, knowledge = []) {
     });
   }
 
-  // Suggest append content into existing file → A-content
-  if (/建议新增内容|追加到|往[「"].+[」"].*(追加|插入|补充|写入一段)|在[「"].+[」"].*(追加|插入|补充)|向[「"].+[」"].*新增/.test(q)) {
+  // Suggest append content into existing file → A① append-to-doc
+  if (/建议新增内容|追加到|往[「"].+[」"].*(追加|插入|补充|写入一段)|在[「"].+[」"].*(追加|插入|补充)|向[「"].+[」"].*新增|能不能把这段加到|补到[「"].+[」"].*之后/.test(q)) {
     const name = (q.match(/[「"]([^」"]+)[」"]/) || [])[1];
     const owned = ownedPersonalNodes(state, userId);
     const target = (name && (findByName(owned, name) || findByName(nodes, name)))
       || state.nodes.find((node) => node.id === REVIEW_DOC_SAMPLE && !node.deletedAt)
       || note;
     if (!target) {
-      return baseTurn({ brandNote: '未能完成操作', body: '没有找到要追加内容的文件。', tools: [tool('propose-write', '无对象', 'failed')] });
+      return baseTurn({ brandNote: '未能完成操作', body: '没有找到要追加内容的文件。', tools: [tool('append-to-doc', '无对象', 'failed')] });
     }
     const appendBody = '【新增段落】\n- 补充结论：个人库写入接受后立即生效。\n- 本段为追加内容，不新建文件，也不覆盖全文。';
+    const anchorMatch = q.match(/[「"]([^」"]+)[」"]\s*(?:的)?(?:第.+?[章节段]|章|节).*(?:之后|后面)|(?:之后|后面)/);
+    let anchor = '';
+    let insertAt = '文件末尾';
+    let anchorFallback = false;
+    let notice = '';
+    const chapterHint = (q.match(/(第[一二三四五六七八九十0-9]+[章节段]|[一二三四五六七八九十]+、)/) || [])[1] || '';
+    if (chapterHint || /之后|后面/.test(q)) {
+      anchor = chapterHint || '第三章';
+      if (String(target.body || '').includes(anchor)) {
+        insertAt = `${anchor}之后`;
+      } else {
+        insertAt = '文件末尾（原锚点未找到）';
+        anchorFallback = true;
+        notice = `未找到锚点「${anchor}」，接受后将改为文件末尾追加。`;
+      }
+    }
     return baseTurn({
       brandNote: '等待你确认',
-      body: `已生成对「${target.name}」的文件内新增建议。接受后追加到该文件末尾并立即生效，不会新建文件。`,
-      tools: [tool('propose-write', '建议在文件内新增待确认', 'needs-confirm')],
+      body: `已生成对「${target.name}」的文件内新增建议。接受后按插入位置写入并立即生效，不会新建文件。${notice ? ` ${notice}` : ''}`,
+      tools: [tool('append-to-doc', '建议在文件内新增待确认', 'needs-confirm')],
       suggestCreate: {
         status: 'open',
         kind: 'into-file',
@@ -808,8 +1031,11 @@ export function planAgentTurn(state, userId, question, knowledge = []) {
         title: target.name,
         targetNodeId: target.id,
         targetName: target.name,
-        insertNote: '追加到文件末尾（不新建文件，不覆盖全文）。',
-        insertAt: '文件末尾',
+        insertNote: anchorFallback ? '原锚点未找到，改为末尾追加。' : '追加到指定位置（不新建文件，不覆盖全文）。',
+        insertAt,
+        anchor: anchor || '',
+        anchorFallback,
+        notice,
         targetPath: null,
         typeLabel: '文件内',
         body: appendBody,
@@ -864,7 +1090,7 @@ export function planAgentTurn(state, userId, question, knowledge = []) {
     body: [
       '我可以在个人知识库里帮你：列出/搜索/打开、新建与上传（预览可选目标位置）、重命名/移动/复制/删除（确认卡）、建议新增文件或内容/建议修订/指定修改、知识冲突检测、收藏与置顶等。',
       '',
-      '试试：「列出个人知识库内容」「新建文档「周会纪要」」「删除「临时备忘甲」」「把结论写入知识库」「在「示例文稿」追加一段结论」「建议修订「示例文稿」」「知识冲突检测」。',
+      '试试：「列出个人知识库内容」「新建文档「周会纪要」」「删除「临时备忘甲」」「把结论写入知识库」「在「示例文稿」追加一段结论」「把「示例文稿」和「本周要整理的口径」合成一篇」「把「完整的用户使用场景说明」按章节拆成多篇」「建议修订「示例文稿」」「知识冲突检测」。',
     ].join('\n'),
     tools: [tool('list-nodes', '已给出能力说明', 'success')],
   });
@@ -879,6 +1105,47 @@ export function rewriteSuggestRevise(card, feedback) {
     body: `${card?.body || ''}\n\n——\n按重新生成意见补充：${note}`,
     feedbackOpen: false,
     feedback: '',
+  };
+}
+
+export function rewriteSuggestMerge(card, feedback, state) {
+  const note = String(feedback || '').trim() || '请让合并稿更精炼';
+  const sourceIds = (card?.sources || []).map((item) => item.id);
+  const sources = sourceIds
+    .map((id) => (state?.nodes || []).find((node) => node.id === id && !node.deletedAt))
+    .filter(Boolean);
+  const generatedBody = sources.length
+    ? `${buildMergedBody(sources)}\n\n——\n按重新生成意见：${note}`
+    : `${card?.body || ''}\n\n——\n按重新生成意见：${note}`;
+  const generatedTitle = sources.length ? `${sources[0].name}（合并稿·重生成）` : (card?.generatedTitle || card?.title);
+  const keepTitle = card?.titleDirty || (card?.title && card?.generatedTitle && card.title !== card.generatedTitle);
+  return {
+    ...card,
+    status: 'open',
+    body: generatedBody,
+    title: keepTitle ? card.title : generatedTitle,
+    generatedTitle,
+    feedbackOpen: false,
+    feedback: '',
+    notice: '已按你的意见重生成；你改过的标题与位置设置已保留。',
+  };
+}
+
+export function rewriteSuggestSplit(card, feedback) {
+  const note = String(feedback || '').trim() || '请让各篇更短一些';
+  const parts = (card?.parts || []).map((part, index) => ({
+    ...part,
+    body: `${part.body || ''}\n\n——\n按重新生成意见（第 ${index + 1} 篇）：${note}`,
+    // keep title/selected/expanded (N3)
+  }));
+  return {
+    ...card,
+    status: 'open',
+    parts,
+    feedbackOpen: false,
+    feedback: '',
+    notice: '已按你的意见重生成；你改过的标题、勾选与位置设置已保留。',
+    error: '',
   };
 }
 

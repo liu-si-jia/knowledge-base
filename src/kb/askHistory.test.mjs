@@ -85,6 +85,8 @@ test('Agent 演示会话固定 id，近 7 天，覆盖关键交互卡', () => {
   assert.ok(agents.some((agent) => agent.suggestCreate?.fileRevise));
   assert.ok(agents.some((agent) => agent.suggestRevise));
   assert.ok(agents.some((agent) => agent.modifyResult));
+  assert.ok(agents.some((agent) => agent.suggestMerge?.status === 'open'));
+  assert.ok(agents.some((agent) => agent.suggestSplit?.status === 'open' && agent.suggestSplit?.parts?.length >= 2));
   assert.ok(agents.some((agent) => agent.conflictCard));
   assert.ok(agents.some((agent) => agent.preview?.destination));
   assert.ok(agents.some((agent) => agent.opConfirm?.destination || agent.opConfirm?.toolId === 'delete-nodes'));
@@ -95,7 +97,7 @@ test('Agent 演示会话固定 id，近 7 天，覆盖关键交互卡', () => {
   assert.ok(!agents.some((agent) => (agent.suggestCreate?.status === 'open') && (agent.suggestCreate?.dedup?.length)));
 });
 
-test('演示会话 demoRevision 低于 4 时强制整段替换', () => {
+test('演示会话 demoRevision 低于当前修订时强制整段替换', () => {
   const stale = [{
     id: AGENT_DEMO_HISTORY_ID,
     title: AGENT_DEMO_HISTORY_TITLE,

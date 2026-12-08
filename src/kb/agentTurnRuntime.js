@@ -1,4 +1,4 @@
-import { planAgentTurn, rewriteArchiveDraft, rewriteSuggestRevise } from './agentPlanner.js';
+import { planAgentTurn, rewriteArchiveDraft, rewriteSuggestRevise, rewriteSuggestMerge, rewriteSuggestSplit } from './agentPlanner.js';
 import { applyAgentAction } from './agentApply.js';
 
 export function agentDelay(min = 400, max = 900) {
@@ -76,4 +76,4 @@ export function planAndBuildTurn(state, userId, question, knowledge, attachments
   return buildAgentMessage({ question, knowledge, attachments, plan, extras });
 }
 
-export { planAgentTurn, rewriteArchiveDraft, rewriteSuggestRevise, applyAgentAction };
+export { planAgentTurn, rewriteArchiveDraft, rewriteSuggestRevise, rewriteSuggestMerge, rewriteSuggestSplit, applyAgentAction };

@@ -1,11 +1,11 @@
 import { seedState } from './store.js';
 import { ensureDemoFolderSeed } from './agentDest.js';
-import { planAgentTurn, rewriteSuggestRevise } from './agentPlanner.js';
+import { planAgentTurn, rewriteSuggestRevise, rewriteSuggestMerge, rewriteSuggestSplit } from './agentPlanner.js';
 import { AGENT_MODE } from './askComposer.js';
 
 export const AGENT_DEMO_HISTORY_ID = 'ask-hist-agent-demo';
 export const AGENT_DEMO_HISTORY_TITLE = 'Agent 工具与确认演示';
-export const AGENT_DEMO_REVISION = 4;
+export const AGENT_DEMO_REVISION = 5;
 
 const DAY = 24 * 60 * 60 * 1000;
 const USER_ID = 'zhou-ning';
@@ -100,6 +100,10 @@ export function createAgentDemoConversation(now = Date.now()) {
   const modifyPlan = plan(state, '把「本周要整理的口径」改成更短的版本', []);
   // Avoid autoApply side effects in seed
   if (modifyPlan.autoApply) modifyPlan.autoApply = null;
+  const mergePlan = plan(state, '把「临时备忘甲」和「临时备忘乙」合成一篇', []);
+  if (mergePlan.suggestMerge) mergePlan.suggestMerge.draftId = 'draft-agent-demo-merge';
+  const splitPlanDoc = plan(state, '把「完整的用户使用场景说明」按章节拆成多篇', []);
+  if (splitPlanDoc.suggestSplit) splitPlanDoc.suggestSplit.draftId = 'draft-agent-demo-split';
 
   const acceptedCreate = {
     ...suggestCreate,
@@ -135,6 +139,8 @@ export function createAgentDemoConversation(now = Date.now()) {
     demoMessage({ id: `${AGENT_DEMO_HISTORY_ID}-m15`, question: '知识冲突检测', plan: conflictPlan }),
     demoMessage({ id: `${AGENT_DEMO_HISTORY_ID}-m16`, question: '把「本周要整理的口径」改成更短的版本', plan: modifyPlan }),
     demoMessage({ id: `${AGENT_DEMO_HISTORY_ID}-m17`, question: '确认接受对话沉淀说明', knowledge: [PERSONAL], plan: acceptedCreate }),
+    demoMessage({ id: `${AGENT_DEMO_HISTORY_ID}-m18`, question: '把「临时备忘甲」和「临时备忘乙」合成一篇', plan: mergePlan }),
+    demoMessage({ id: `${AGENT_DEMO_HISTORY_ID}-m19`, question: '把「完整的用户使用场景说明」按章节拆成多篇', plan: splitPlanDoc }),
   ];
 
   return {

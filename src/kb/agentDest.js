@@ -1,11 +1,13 @@
 /** Personal-library destination tree helpers for Agent cards. */
 
-export function personalSpacesForUser(state, userId) {
-  return (state.spaces || []).filter((space) => (
+export function personalSpacesForUser(state, userId, lockSpaceId = '') {
+  const spaces = (state.spaces || []).filter((space) => (
     space.kind === 'personal'
     && !space.deletedAt
     && (space.ownerId === userId || space.responsibleId === userId)
   ));
+  if (!lockSpaceId) return spaces;
+  return spaces.filter((space) => space.id === lockSpaceId);
 }
 
 export function folderChildren(state, spaceId, parentId = '') {
