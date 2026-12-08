@@ -107,14 +107,17 @@ test('Agent offline restore / permanent-delete / delete-library', () => {
   assert.ok(!AGENT_TOOL_CATALOG.some((tool) => ['restore-nodes', 'permanent-delete', 'delete-library'].includes(tool.id)));
 });
 
-test('suggest-create accept writes searchable doc; revise regenerate keeps draftId', () => {
+test('suggest-create file accept writes searchable doc; revise regenerate keeps draftId', () => {
   let state = seedState();
   const plan = planAgentTurn(state, userId, '把结论写入知识库', [{ type: 'library', id: 'space-personal', name: '周宁的个人知识库' }]);
   assert.ok(plan.suggestCreate);
+  assert.equal(plan.suggestCreate.kind, 'new-file');
+  assert.ok(plan.suggestCreate.destination?.spaceId);
   assert.equal(plan.archive, null);
   assert.ok(!searchKnowledge(state, userId, plan.suggestCreate.title).some((row) => row.name === plan.suggestCreate.title));
   const confirmed = applyAgentAction(state, userId, {
     type: 'accept-suggest-create',
+    kind: 'new-file',
     title: '沉淀确认稿',
     body: plan.suggestCreate.body,
     targetSpaceId: plan.suggestCreate.destination.spaceId,
@@ -129,6 +132,30 @@ test('suggest-create accept writes searchable doc; revise regenerate keeps draft
   assert.equal(rewritten.draftId, draftId);
   assert.equal(rewritten.status, 'open');
   assert.match(rewritten.changeNote, /按你的意见/);
+});
+
+test('suggest-create content appends into existing file without creating node', () => {
+  let state = seedState();
+  const plan = planAgentTurn(state, userId, '在「示例文稿」追加一段结论', []);
+  assert.equal(plan.suggestCreate?.kind, 'into-file');
+  assert.equal(plan.suggestCreate.insertAt, '文件末尾');
+  assert.ok(plan.suggestCreate.targetNodeId);
+  assert.equal(plan.suggestCreate.destination, null);
+  const beforeCount = state.nodes.filter((node) => !node.deletedAt).length;
+  const targetId = plan.suggestCreate.targetNodeId;
+  const beforeBody = state.nodes.find((node) => node.id === targetId).body;
+  const accepted = applyAgentAction(state, userId, {
+    type: 'accept-suggest-create',
+    kind: 'into-file',
+    targetNodeId: targetId,
+    body: plan.suggestCreate.body,
+  });
+  state = accepted.state;
+  assert.equal(state.nodes.filter((node) => !node.deletedAt).length, beforeCount);
+  const afterBody = state.nodes.find((node) => node.id === targetId).body;
+  assert.ok(afterBody.includes(beforeBody.slice(0, 20)));
+  assert.match(afterBody, /【新增段落】/);
+  assert.match(accepted.message, /中新增内容/);
 });
 
 test('batch delete lists all names and refuses shared targets', () => {

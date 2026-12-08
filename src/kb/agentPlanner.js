@@ -715,6 +715,7 @@ export function planAgentTurn(state, userId, question, knowledge = []) {
       tools: [tool('propose-write', '建议新增结构化文稿', 'needs-confirm')],
       suggestCreate: {
         status: 'open',
+        kind: 'new-file',
         draftId: 'draft-file-demo',
         title,
         typeLabel: '文档',
@@ -726,8 +727,42 @@ export function planAgentTurn(state, userId, question, knowledge = []) {
     });
   }
 
-  // Suggest create → A (replaces archive pending write path)
-  if (/写入|存档|沉淀|提议写入|整理.*进|保存到知识库|建议新增/.test(q)) {
+  // Suggest append content into existing file → A-content
+  if (/建议新增内容|追加到|往[「"].+[」"].*(追加|插入|补充|写入一段)|在[「"].+[」"].*(追加|插入|补充)|向[「"].+[」"].*新增/.test(q)) {
+    const name = (q.match(/[「"]([^」"]+)[」"]/) || [])[1];
+    const owned = ownedPersonalNodes(state, userId);
+    const target = (name && (findByName(owned, name) || findByName(nodes, name)))
+      || state.nodes.find((node) => node.id === REVIEW_DOC_SAMPLE && !node.deletedAt)
+      || note;
+    if (!target) {
+      return baseTurn({ brandNote: '未能完成操作', body: '没有找到要追加内容的文件。', tools: [tool('propose-write', '无对象', 'failed')] });
+    }
+    const appendBody = '【新增段落】\n- 补充结论：个人库写入接受后立即生效。\n- 本段为追加内容，不新建文件，也不覆盖全文。';
+    return baseTurn({
+      brandNote: '等待你确认',
+      body: `已生成对「${target.name}」的文件内新增建议。接受后追加到该文件末尾并立即生效，不会新建文件。`,
+      tools: [tool('propose-write', '建议在文件内新增待确认', 'needs-confirm')],
+      suggestCreate: {
+        status: 'open',
+        kind: 'into-file',
+        draftId: `draft-append-${target.id}`,
+        title: target.name,
+        targetNodeId: target.id,
+        targetName: target.name,
+        insertNote: '追加到文件末尾（不新建文件，不覆盖全文）。',
+        insertAt: '文件末尾',
+        targetPath: null,
+        typeLabel: '文件内',
+        body: appendBody,
+        expanded: false,
+        destination: null,
+        fileRevise: null,
+      },
+    });
+  }
+
+  // Suggest create whole file → A-file (replaces archive pending write path)
+  if (/写入|存档|沉淀|提议写入|整理.*进|保存到知识库|建议新增文件|建议新增/.test(q)) {
     if (!targetMeta.asked || targetMeta.nonPersonal) {
       return askWhichPersonalLibrary(baseTurn, state, userId, targetMeta);
     }
@@ -737,13 +772,14 @@ export function planAgentTurn(state, userId, question, knowledge = []) {
       parentId: '',
       pathLabel: destinationPathLabel(state, targetMeta.spaceId || space?.id || PERSONAL_ID, ''),
     };
-    const body = '一、背景\n整理自 Agent 对话。\n\n二、要点\n1. 建议新增接受后立即生效可检索。\n2. 无待审态。\n3. 目标位置可树选。';
+    const body = '一、背景\n整理自 Agent 对话。\n\n二、要点\n1. 建议新增文件接受后立即生效可检索。\n2. 无待审态。\n3. 目标位置可树选。';
     return baseTurn({
       brandNote: '等待你确认',
-      body: '已生成建议新增内容。接受后立即写入所选个人库并可检索。',
-      tools: [tool('propose-write', '建议新增待确认', 'needs-confirm')],
+      body: '已生成建议新增文件。接受后立即写入所选个人库并可检索。',
+      tools: [tool('propose-write', '建议新增文件待确认', 'needs-confirm')],
       suggestCreate: {
         status: 'open',
+        kind: 'new-file',
         draftId: `draft-create-${Date.now()}`,
         title,
         typeLabel: '文档',
@@ -767,9 +803,9 @@ export function planAgentTurn(state, userId, question, knowledge = []) {
   return baseTurn({
     brandNote: '已完成检索与读取',
     body: [
-      '我可以在个人知识库里帮你：列出/搜索/打开、新建与上传（预览可选目标位置）、重命名/移动/复制/删除（确认卡）、建议新增/建议修订/指定修改、知识冲突检测、收藏与置顶等。',
+      '我可以在个人知识库里帮你：列出/搜索/打开、新建与上传（预览可选目标位置）、重命名/移动/复制/删除（确认卡）、建议新增文件或内容/建议修订/指定修改、知识冲突检测、收藏与置顶等。',
       '',
-      '试试：「列出个人知识库内容」「新建文档「周会纪要」」「删除「临时备忘甲」」「把结论写入知识库」「建议修订「示例文稿」」「知识冲突检测」。',
+      '试试：「列出个人知识库内容」「新建文档「周会纪要」」「删除「临时备忘甲」」「把结论写入知识库」「在「示例文稿」追加一段结论」「建议修订「示例文稿」」「知识冲突检测」。',
     ].join('\n'),
     tools: [tool('list-nodes', '已给出能力说明', 'success')],
   });

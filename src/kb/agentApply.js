@@ -196,8 +196,23 @@ export function applyAgentAction(state, userId, payload) {
     }
     case 'accept-suggest-create':
     case 'confirm-archive': {
-      const title = validateContentName(payload.title || payload.name || '未命名文档');
+      const kind = payload.kind || (payload.targetNodeId ? 'into-file' : 'new-file');
       const body = String(payload.body || '');
+      if (kind === 'into-file' || kind === 'content') {
+        const node = state.nodes.find((item) => item.id === payload.targetNodeId && !item.deletedAt);
+        if (!node) throw Error('要追加内容的文件已不存在');
+        assertPersonalSpace(state, node.spaceId, userId);
+        const nextBody = `${String(node.body || '').trim()}\n\n${body}`.trim();
+        const nodes = state.nodes.map((item) => (
+          item.id === node.id ? { ...item, body: nextBody, updatedAt: now() } : item
+        ));
+        return {
+          state: { ...state, nodes },
+          nodeId: node.id,
+          message: `已在「${node.name}」中新增内容，现在可以搜索到。`,
+        };
+      }
+      const title = validateContentName(payload.title || payload.name || '未命名文档');
       const spaceId = payload.targetSpaceId || payload.spaceId || PERSONAL_ID;
       assertPersonalSpace(state, spaceId, userId);
       if (payload.replaceNodeId) {

@@ -5,7 +5,7 @@ import { AGENT_MODE } from './askComposer.js';
 
 export const AGENT_DEMO_HISTORY_ID = 'ask-hist-agent-demo';
 export const AGENT_DEMO_HISTORY_TITLE = 'Agent 工具与确认演示';
-export const AGENT_DEMO_REVISION = 2;
+export const AGENT_DEMO_REVISION = 3;
 
 const DAY = 24 * 60 * 60 * 1000;
 const USER_ID = 'zhou-ning';
@@ -53,9 +53,19 @@ export function createAgentDemoConversation(now = Date.now()) {
   const suggestCreate = plan(state, '把结论写入知识库', [PERSONAL]);
   if (suggestCreate.suggestCreate) {
     suggestCreate.suggestCreate.draftId = 'draft-agent-demo-create';
+    suggestCreate.suggestCreate.kind = 'new-file';
   }
   const fileCreate = plan(state, '文件型修订覆盖 PDF 写入', [PERSONAL]);
-  if (fileCreate.suggestCreate) fileCreate.suggestCreate.draftId = 'draft-agent-demo-file';
+  if (fileCreate.suggestCreate) {
+    fileCreate.suggestCreate.draftId = 'draft-agent-demo-file';
+    fileCreate.suggestCreate.kind = 'new-file';
+  }
+  const contentCreate = plan(state, '在「示例文稿」追加一段结论', []);
+  if (contentCreate.suggestCreate) {
+    contentCreate.suggestCreate.draftId = 'draft-agent-demo-append';
+    contentCreate.suggestCreate.kind = 'into-file';
+    contentCreate.suggestCreate.insertAt = '文件末尾';
+  }
   const deletePlan = plan(state, '删除「临时备忘甲」', []);
   const batchPlan = plan(state, '删除三份临时备忘', []);
   if (batchPlan.opConfirm?.items?.[2]) {
@@ -109,6 +119,7 @@ export function createAgentDemoConversation(now = Date.now()) {
   const messages = [
     demoMessage({ id: `${AGENT_DEMO_HISTORY_ID}-m1`, question: '把结论写入知识库', plan: askLibrary }),
     demoMessage({ id: `${AGENT_DEMO_HISTORY_ID}-m2`, question: '把结论写入知识库', knowledge: [PERSONAL], plan: suggestCreate }),
+    demoMessage({ id: `${AGENT_DEMO_HISTORY_ID}-m2b`, question: '在「示例文稿」追加一段结论', plan: contentCreate }),
     demoMessage({ id: `${AGENT_DEMO_HISTORY_ID}-m3`, question: '文件型修订覆盖 PDF 写入', knowledge: [PERSONAL], plan: fileCreate }),
     demoMessage({ id: `${AGENT_DEMO_HISTORY_ID}-m4`, question: '删除「临时备忘甲」', plan: deletePlan }),
     demoMessage({ id: `${AGENT_DEMO_HISTORY_ID}-m5`, question: '删除三份临时备忘', plan: batchPlan }),
@@ -143,6 +154,7 @@ export function migrateAgentMessage(message) {
     if (archive.status === 'pending' || archive.status === 'open') {
       agent.suggestCreate = {
         status: 'open',
+        kind: 'new-file',
         draftId: archive.draftId || `draft-migrated-${message.id}`,
         title: archive.title || '对话沉淀说明',
         typeLabel: '文档',
@@ -158,6 +170,7 @@ export function migrateAgentMessage(message) {
     } else if (archive.status === 'active') {
       agent.suggestCreate = {
         status: 'accepted',
+        kind: 'new-file',
         draftId: archive.draftId,
         title: archive.title,
         typeLabel: '文档',
@@ -173,6 +186,7 @@ export function migrateAgentMessage(message) {
     } else if (archive.status === 'rejected') {
       agent.suggestCreate = {
         status: 'rejected',
+        kind: 'new-file',
         draftId: archive.draftId,
         title: archive.title,
         typeLabel: '文档',

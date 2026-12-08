@@ -738,6 +738,7 @@ function ThreadTurn({ item, state, userId, onOpen, answerAllowed, copied, onCopy
                     onClick={() => {
                       const nextCreate = {
                         status: 'open',
+                        kind: 'new-file',
                         draftId: `draft-create-${Date.now()}`,
                         title: '对话沉淀说明',
                         typeLabel: '文档',
@@ -751,8 +752,8 @@ function ThreadTurn({ item, state, userId, onOpen, answerAllowed, copied, onCopy
                         suggestCreate: nextCreate,
                         archive: null,
                         brandNote: '等待你确认',
-                        body: '已选择目标个人库，请确认是否接受建议新增。',
-                        tools: (agent.tools || []).map((tool) => (tool.id === 'propose-write' ? { ...tool, status: 'needs-confirm', summary: '建议新增待确认' } : tool)),
+                        body: '已选择目标个人库，请确认是否接受建议新增文件。',
+                        tools: (agent.tools || []).map((tool) => (tool.id === 'propose-write' ? { ...tool, status: 'needs-confirm', summary: '建议新增文件待确认' } : tool)),
                       });
                     }}
                   >
@@ -845,16 +846,21 @@ function ThreadTurn({ item, state, userId, onOpen, answerAllowed, copied, onCopy
                 state={state}
                 userId={userId}
                 busy={!!agent.busy}
+                onOpen={onOpen}
                 onChange={(partial) => patchAgent({ suggestCreate: { ...agent.suggestCreate, ...partial } })}
                 onReject={() => patchAgent({
                   suggestCreate: { ...agent.suggestCreate, status: 'rejected' },
                   brandNote: '未写入',
-                  body: '你已拒绝建议新增。',
+                  body: (agent.suggestCreate.kind === 'into-file' || agent.suggestCreate.kind === 'content')
+                    ? `你已拒绝在「${agent.suggestCreate.targetName || '目标文件'}」中新增内容。`
+                    : `你已拒绝新增「${agent.suggestCreate.title || '未命名'}」。`,
                 })}
                 onAccept={() => onAgentApply({
                   type: 'accept-suggest-create',
+                  kind: agent.suggestCreate.kind || 'new-file',
                   title: agent.suggestCreate.title,
                   body: agent.suggestCreate.body,
+                  targetNodeId: agent.suggestCreate.targetNodeId,
                   targetSpaceId: agent.suggestCreate.destination?.spaceId,
                   parentId: agent.suggestCreate.destination?.parentId || '',
                   fileRevise: agent.suggestCreate.fileRevise,

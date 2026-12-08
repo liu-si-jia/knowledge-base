@@ -80,7 +80,8 @@ test('Agent 演示会话固定 id，近 7 天，覆盖关键交互卡', () => {
 
   const agents = demo.messages.map((message) => message.agent);
   assert.ok(agents.some((agent) => agent.askTargetLibrary));
-  assert.ok(agents.some((agent) => agent.suggestCreate?.status === 'open'));
+  assert.ok(agents.some((agent) => agent.suggestCreate?.status === 'open' && agent.suggestCreate?.kind === 'new-file'));
+  assert.ok(agents.some((agent) => agent.suggestCreate?.status === 'open' && agent.suggestCreate?.kind === 'into-file' && agent.suggestCreate?.targetNodeId));
   assert.ok(agents.some((agent) => agent.suggestCreate?.fileRevise));
   assert.ok(agents.some((agent) => agent.suggestRevise));
   assert.ok(agents.some((agent) => agent.modifyResult));
@@ -94,7 +95,7 @@ test('Agent 演示会话固定 id，近 7 天，覆盖关键交互卡', () => {
   assert.ok(!agents.some((agent) => (agent.suggestCreate?.status === 'open') && (agent.suggestCreate?.dedup?.length)));
 });
 
-test('演示会话 demoRevision 低于 2 时强制整段替换', () => {
+test('演示会话 demoRevision 低于 3 时强制整段替换', () => {
   const stale = [{
     id: AGENT_DEMO_HISTORY_ID,
     title: AGENT_DEMO_HISTORY_TITLE,
