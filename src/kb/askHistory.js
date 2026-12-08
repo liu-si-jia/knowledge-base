@@ -7,6 +7,7 @@ import {
   PRESET_SHOT,
   createConfirmState,
 } from './askAiFollowups.js';
+import { createAgentDemoConversation, ensureAgentDemoSession } from './agentDemoHistory.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 export const HISTORY_RECENT_MS = 7 * DAY;
@@ -40,6 +41,7 @@ function conversation(id, title, updatedAt, answer, extra = {}) {
 
 export function createSeedHistory(now = Date.now()) {
   return [
+    createAgentDemoConversation(now),
     conversation('ask-hist-reimburse', '报销需要哪些材料？', now - 1 * DAY, '差旅报销需要发票、行程单和部门负责人确认。市内交通只保留电子发票。'),
     conversation('ask-hist-personal', '个人知识库里有哪些文件？', now - 2 * DAY, '个人知识库里可见的资料会按当前身份列出，可继续指定要查看的文件。', {
       knowledge: [PERSONAL_LIBRARY],
@@ -125,7 +127,7 @@ export function loadAskSessions(storage) {
     if (!raw) return null;
     const data = JSON.parse(raw);
     if (!data || !Array.isArray(data.history)) return null;
-    const history = data.history;
+    const history = ensureAgentDemoSession(data.history);
     const activeId = typeof data.activeId === 'string' && history.some((item) => item.id === data.activeId)
       ? data.activeId
       : '';
