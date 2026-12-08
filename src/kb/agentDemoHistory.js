@@ -5,7 +5,7 @@ import { AGENT_MODE } from './askComposer.js';
 
 export const AGENT_DEMO_HISTORY_ID = 'ask-hist-agent-demo';
 export const AGENT_DEMO_HISTORY_TITLE = 'Agent 工具与确认演示';
-export const AGENT_DEMO_REVISION = 3;
+export const AGENT_DEMO_REVISION = 4;
 
 const DAY = 24 * 60 * 60 * 1000;
 const USER_ID = 'zhou-ning';

@@ -247,6 +247,7 @@ export function AgentConflictCard({ card, onDelete, onRevise }) {
   if (!card) return null;
   const similar = card.similar || [];
   const contradictions = card.contradictions || [];
+  const handled = new Set(card.handledIds || []);
   if (!similar.length && !contradictions.length) return null;
   return (
     <section className="agent-conflict-card" aria-label="知识冲突">
@@ -258,14 +259,14 @@ export function AgentConflictCard({ card, onDelete, onRevise }) {
         <div className="agent-conflict-group">
           <h4>高度相似 / 疑似重复</h4>
           {similar.map((item) => (
-            <div className="agent-conflict-item" key={`s-${item.id}`}>
+            <div className={`agent-conflict-item${handled.has(item.id) ? ' is-handled' : ''}`} key={`s-${item.id}`}>
               <div>
-                <strong>{item.name}</strong>
+                <strong>{item.name}{handled.has(item.id) ? <em className="agent-handled-tag">已处理</em> : null}</strong>
                 <p>{item.reason}{item.similarity ? ` · ${item.similarity}` : ''}</p>
               </div>
               <div className="agent-conflict-actions">
-                <button type="button" className="agent-btn" onClick={() => onRevise?.(item)}>修改</button>
-                <button type="button" className="agent-btn agent-btn-danger" onClick={() => onDelete?.(item)}>删除</button>
+                <button type="button" className="agent-btn" disabled={handled.has(item.id)} onClick={() => onRevise?.(item)}>修改</button>
+                <button type="button" className="agent-btn agent-btn-danger" disabled={handled.has(item.id)} onClick={() => onDelete?.(item)}>删除</button>
               </div>
             </div>
           ))}
@@ -275,16 +276,16 @@ export function AgentConflictCard({ card, onDelete, onRevise }) {
         <div className="agent-conflict-group">
           <h4>逻辑矛盾</h4>
           {contradictions.map((item) => (
-            <div className="agent-conflict-item" key={`c-${item.id}`}>
+            <div className={`agent-conflict-item${handled.has(item.id) ? ' is-handled' : ''}`} key={`c-${item.id}`}>
               <div>
-                <strong><Warning size={14} /> {item.name}</strong>
+                <strong><Warning size={14} /> {item.name}{handled.has(item.id) ? <em className="agent-handled-tag">已处理</em> : null}</strong>
                 <ul>
                   {(item.lines || []).slice(0, 3).map((line) => <li key={line}>{line}</li>)}
                 </ul>
               </div>
               <div className="agent-conflict-actions">
-                <button type="button" className="agent-btn" onClick={() => onRevise?.(item)}>修改</button>
-                <button type="button" className="agent-btn agent-btn-danger" onClick={() => onDelete?.(item)}>删除</button>
+                <button type="button" className="agent-btn" disabled={handled.has(item.id)} onClick={() => onRevise?.(item)}>修改</button>
+                <button type="button" className="agent-btn agent-btn-danger" disabled={handled.has(item.id)} onClick={() => onDelete?.(item)}>删除</button>
               </div>
             </div>
           ))}

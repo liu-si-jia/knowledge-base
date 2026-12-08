@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { CaretDown, CaretRight, FileText, Folder } from '@phosphor-icons/react';
 import AgentDestTree from './AgentDestTree.jsx';
+import { destinationBlockedReason } from './agentDest.js';
 
 function StatusDotRow({ tool }) {
   const status = tool.status || 'queued';
@@ -130,7 +131,10 @@ export function AgentOpConfirm({ card, busy, onCancel, onConfirm, state, userId,
   const [renameValue, setRenameValue] = useState(card.rename?.to || '');
   const isRename = card.toolId === 'rename-node';
   const destMissing = card.destination && !card.destination.spaceId;
-  const primaryDisabled = cancelled || done || busy || destMissing || (isRename && !String(renameValue || '').trim());
+  const destReason = card.destination && state
+    ? destinationBlockedReason(state, { spaceId: card.destination.spaceId, parentId: card.destination.parentId || '' }, card.blockedIds || [])
+    : '';
+  const primaryDisabled = cancelled || done || busy || destMissing || !!destReason || (isRename && !String(renameValue || '').trim());
   const items = card.items || [];
   return (
     <section className={`agent-op-confirm${card.danger ? ' is-danger' : ''}`} aria-label="操作确认">

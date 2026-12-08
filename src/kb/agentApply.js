@@ -116,25 +116,7 @@ export function applyAgentAction(state, userId, payload) {
         const parentId = payload.parentId || '';
         if (parentId) {
           const folder = next.nodes.find((item) => item.id === parentId && item.type === 'folder' && !item.deletedAt);
-          if (!folder) {
-            // create folder by name if missing
-            if (payload.parentName) {
-              const existing = next.nodes.find((item) => item.spaceId === payload.spaceId && item.type === 'folder' && !item.deletedAt && item.name === payload.parentName);
-              if (existing) {
-                payload = { ...payload, parentId: existing.id };
-              } else {
-                const created = createContent(next, {
-                  spaceId: payload.spaceId,
-                  parentId: '',
-                  format: 'folder',
-                  name: payload.parentName,
-                }, userId);
-                next = created.state || created;
-                const folderNode = (next.nodes || []).find((item) => item.name === payload.parentName && item.type === 'folder' && !item.deletedAt);
-                payload = { ...payload, parentId: folderNode?.id || '' };
-              }
-            }
-          }
+          if (!folder) throw Error('所选文件夹已失效，请重新选择');
         }
         const result = relocateContent(next, {
           id,

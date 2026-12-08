@@ -58,7 +58,7 @@ function citedPersonal(knowledge = [], state) {
   return { spaceId: libs[0].id, asked: true, nonPersonal: true };
 }
 
-function askWhichPersonalLibrary(baseTurn, state, userId, targetMeta) {
+function askWhichPersonalLibrary(baseTurn, state, userId, targetMeta, pending = {}) {
   const options = state.spaces
     .filter((item) => item.kind === 'personal' && !item.deletedAt && (item.ownerId === userId || item.responsibleId === userId))
     .map((item) => ({ id: item.id, name: item.name }));
@@ -68,7 +68,7 @@ function askWhichPersonalLibrary(baseTurn, state, userId, targetMeta) {
       ? '写入哪个个人知识库？本轮只能写入个人库。'
       : '写入哪个个人知识库？',
     tools: [tool('propose-write', '需指定个人库', 'needs-confirm')],
-    askTargetLibrary: { options },
+    askTargetLibrary: { options, title: pending.title || '对话沉淀说明', fileRevise: pending.fileRevise || null },
   });
 }
 
@@ -124,6 +124,51 @@ function dedupTop3(state, userId, title, body) {
     };
   }).sort((a, b) => b.similarity - a.similarity).slice(0, 3);
   return scored.map((item) => ({ ...item, similarityLabel: `${item.similarity}%` }));
+}
+
+
+function quotedParts(q) {
+  return [...String(q || '').matchAll(/[「"]([^」"]+)[」"]/g)].map((match) => ({
+    name: match[1],
+    index: match.index,
+  }));
+}
+
+function splitQuotedByMarker(q, markerRe) {
+  const parts = quotedParts(q);
+  const marker = String(q || '').search(markerRe);
+  if (marker < 0) return { before: parts.map((part) => part.name), after: [] };
+  return {
+    before: parts.filter((part) => part.index < marker).map((part) => part.name),
+    after: parts.filter((part) => part.index > marker).map((part) => part.name),
+  };
+}
+
+function resolveNamedDestination(state, userId, destName) {
+  if (!destName) return null;
+  const spaces = (state.spaces || []).filter((space) => (
+    space.kind === 'personal'
+    && !space.deletedAt
+    && (space.ownerId === userId || space.responsibleId === userId)
+  ));
+  const lib = spaces.find((space) => space.name === destName);
+  if (lib) {
+    return {
+      spaceId: lib.id,
+      parentId: '',
+      pathLabel: destinationPathLabel(state, lib.id, ''),
+    };
+  }
+  const owned = ownedPersonalNodes(state, userId);
+  const folder = owned.find((node) => node.type === 'folder' && node.name === destName);
+  if (folder) {
+    return {
+      spaceId: folder.spaceId,
+      parentId: folder.id,
+      pathLabel: destinationPathLabel(state, folder.spaceId, folder.id),
+    };
+  }
+  return null;
 }
 
 export function planAgentTurn(state, userId, question, knowledge = []) {
@@ -203,18 +248,6 @@ export function planAgentTurn(state, userId, question, knowledge = []) {
       body: hits.length ? `在个人知识库中找到 ${hits.length} 条与「${needle}」相关的内容。` : `未找到与「${needle}」直接对应的已生效内容。`,
       tools: [tool('search-kb', hits.length ? `命中 ${hits.length} 条` : '无命中', 'success')],
       searchResult: hits,
-    });
-  }
-
-  // Dedup only
-  if (/查重/.test(q)) {
-    const title = (q.match(/[「"]([^」"]+)[」"]/) || [])[1] || '示例文稿';
-    const top = dedupTop3(state, userId, title, title);
-    return baseTurn({
-      brandNote: '已完成检索与读取',
-      body: top.length ? '相似内容 Top 3 如下，点击可打开已生效条目。' : '未发现高度相似的已生效内容。',
-      tools: [tool('dedup-search', top.length ? `Top ${top.length}` : '无相似', 'success')],
-      dedup: top,
     });
   }
 
@@ -424,8 +457,14 @@ export function planAgentTurn(state, userId, question, knowledge = []) {
 
   // Rename
   if (/重命名|改名/.test(q)) {
-    const target = note || nodes.find((node) => node.type !== 'folder');
-    const newName = (q.match(/为[「"]([^」"]+)[」"]/) || q.match(/改成[「"]([^」"]+)[」"]/) || [])[1] || '本周口径草稿';
+    const split = splitQuotedByMarker(q, /为|改成/);
+    const named = split.before[0];
+    const owned = ownedPersonalNodes(state, userId);
+    const target = (named && (findByName(owned, named) || findByName(nodes, named)))
+      || (!named ? (note || nodes.find((node) => node.type !== 'folder')) : null);
+    const newName = split.after[0]
+      || (q.match(/为[「"]([^」"]+)[」"]/) || q.match(/改成[「"]([^」"]+)[」"]/) || [])[1]
+      || '本周口径草稿';
     if (!target) {
       return baseTurn({ brandNote: '未能完成操作', body: '没有可重命名的对象。', tools: [tool('rename-node', '失败', 'failed')] });
     }
@@ -446,10 +485,19 @@ export function planAgentTurn(state, userId, question, knowledge = []) {
 
   // Move / copy batch or single
   if (/移动/.test(q)) {
-    const names = [...q.matchAll(/[「"]([^」"]+)[」"]/g)].map((match) => match[1]);
-    let items = names.map((name) => findByName(nodes, name)).filter(Boolean);
+    const split = splitQuotedByMarker(q, /到|至/);
+    const sourceNames = split.before;
+    let items = sourceNames.map((name) => findByName(nodes, name)).filter(Boolean);
+    // 「到」之后的名字只作目标，不进被移动 items
     if (!items.length && /两|2|三|3/.test(q) && temps.length) items = temps.slice(0, /三|3/.test(q) ? 3 : 2);
-    if (!items.length && note) items = [note];
+    if (!items.length && note && !sourceNames.length) items = [note];
+    if (!items.length) {
+      return baseTurn({
+        brandNote: '未能完成操作',
+        body: '没有找到要移动的内容。',
+        tools: [tool('move-nodes', '无对象', 'failed')],
+      });
+    }
     if (items.length > 3) {
       return baseTurn({
         brandNote: '未能完成操作',
@@ -458,13 +506,17 @@ export function planAgentTurn(state, userId, question, knowledge = []) {
         splitHint: { max: 3, message: '一次最多处理 3 条，请拆分后再试。' },
       });
     }
-    const destName = names.find((name) => name === '会议纪要') || '会议纪要';
-    const destFolder = folder || { id: '', name: destName };
-    const dest = {
+    const namedDest = split.after[0] || '';
+    const resolvedDest = resolveNamedDestination(state, userId, namedDest);
+    const destFolder = folder || { id: '', name: '会议纪要' };
+    const dest = resolvedDest || {
       spaceId: space?.id || PERSONAL_ID,
       parentId: destFolder.id || '',
       pathLabel: libraryPath(space, destFolder.name || '全部'),
     };
+    const destParentName = dest.parentId
+      ? ((state.nodes || []).find((node) => node.id === dest.parentId)?.name || '')
+      : '';
     return baseTurn({
       brandNote: '等待你确认',
       body: '确认前位置不会变化。可在确认卡中改选目标位置。',
@@ -482,18 +534,22 @@ export function planAgentTurn(state, userId, question, knowledge = []) {
           nodeIds: items.map((item) => item.id),
           spaceId: dest.spaceId,
           parentId: dest.parentId || '',
-          parentName: destFolder.name || '全部',
+          parentName: destParentName,
         },
       },
     });
   }
 
   if (/复制/.test(q)) {
-    const target = note || nodes.find((node) => node.type !== 'folder');
+    const split = splitQuotedByMarker(q, /到|至/);
+    const named = split.before[0];
+    const owned = ownedPersonalNodes(state, userId);
+    const target = (named && (findByName(owned, named) || findByName(nodes, named)))
+      || (!named ? (note || nodes.find((node) => node.type !== 'folder')) : null);
     if (!target) {
       return baseTurn({ brandNote: '未能完成操作', body: '没有可复制的对象。', tools: [tool('copy-nodes', '失败', 'failed')] });
     }
-    const dest = defaultDestination(state, userId, knowledge);
+    const dest = resolveNamedDestination(state, userId, split.after[0]) || defaultDestination(state, userId, knowledge);
     return baseTurn({
       brandNote: '等待你确认',
       body: '确认前不会生成副本。可在确认卡中改选目标位置。',
@@ -700,7 +756,10 @@ export function planAgentTurn(state, userId, question, knowledge = []) {
   // File-type demo → A suggest-create (new structured doc, not overwrite)
   if (/文件型|覆盖原文件|PDF|PPT/.test(q) && /修订|写入|覆盖/.test(q)) {
     if (!targetMeta.asked || targetMeta.nonPersonal) {
-      return askWhichPersonalLibrary(baseTurn, state, userId, targetMeta);
+      return askWhichPersonalLibrary(baseTurn, state, userId, targetMeta, {
+        title: '会议纪要（结构化修订稿）',
+        fileRevise: { fileName: '季度汇报.pdf', note: '演示说明、未实删文件' },
+      });
     }
     const dest = {
       spaceId: targetMeta.spaceId || space?.id || PERSONAL_ID,
@@ -763,10 +822,10 @@ export function planAgentTurn(state, userId, question, knowledge = []) {
 
   // Suggest create whole file → A-file (replaces archive pending write path)
   if (/写入|存档|沉淀|提议写入|整理.*进|保存到知识库|建议新增文件|建议新增/.test(q)) {
-    if (!targetMeta.asked || targetMeta.nonPersonal) {
-      return askWhichPersonalLibrary(baseTurn, state, userId, targetMeta);
-    }
     const title = ((q.match(/[「"]([^」"]+)[」"]/) || [])[1] || '对话沉淀说明');
+    if (!targetMeta.asked || targetMeta.nonPersonal) {
+      return askWhichPersonalLibrary(baseTurn, state, userId, targetMeta, { title });
+    }
     const dest = {
       spaceId: targetMeta.spaceId || space?.id || PERSONAL_ID,
       parentId: '',

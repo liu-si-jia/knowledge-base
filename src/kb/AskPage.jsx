@@ -726,7 +726,6 @@ function ThreadTurn({ item, state, userId, onOpen, answerAllowed, copied, onCopy
             ) : null}
             {agent?.listResult ? <AgentListResult items={agent.listResult} /> : null}
             {agent?.searchResult ? <AgentSearchResult items={agent.searchResult} onOpen={onOpen} /> : null}
-            {agent?.dedup && !agent?.archive && !agent?.suggestCreate && !agent?.suggestRevise && !agent?.conflictCard ? <AgentDedupPanel items={agent.dedup} onOpen={onOpen} /> : null}
             {agent?.splitHint ? <div className="agent-split-hint">{agent.splitHint.message}</div> : null}
             {agent?.askTargetLibrary ? (
               <div className="agent-ask-library">
@@ -740,12 +739,12 @@ function ThreadTurn({ item, state, userId, onOpen, answerAllowed, copied, onCopy
                         status: 'open',
                         kind: 'new-file',
                         draftId: `draft-create-${Date.now()}`,
-                        title: '对话沉淀说明',
+                        title: agent.askTargetLibrary.title || '对话沉淀说明',
                         typeLabel: '文档',
                         body: '根据对话整理的要点。\n\n一、背景\n二、结论',
                         expanded: false,
                         destination: { spaceId: option.id, parentId: '', pathLabel: `${option.name} / 全部` },
-                        fileRevise: null,
+                        fileRevise: agent.askTargetLibrary.fileRevise || null,
                       };
                       patchAgent({
                         askTargetLibrary: null,
@@ -782,6 +781,49 @@ function ThreadTurn({ item, state, userId, onOpen, answerAllowed, copied, onCopy
                     tools: [{ id: 'delete-nodes', name: '删除', summary: '待你确认', status: 'needs-confirm', elapsed: '0.5s' }],
                   });
                 }}
+              />
+            ) : null}
+            {agent?.conflictCard ? (
+              <AgentConflictCard
+                card={agent.conflictCard}
+                onDelete={(item) => patchAgent({
+                  conflictCard: {
+                    ...agent.conflictCard,
+                    handledIds: [...new Set([...(agent.conflictCard.handledIds || []), item.id])],
+                  },
+                  body: `请确认是否删除「${item.name}」。`,
+                  brandNote: '等待你确认',
+                  opConfirm: {
+                    toolId: 'delete-nodes',
+                    danger: true,
+                    dangerText: '删除后将移入回收站，可在回收站恢复。',
+                    title: `删除「${item.name}」？`,
+                    items: [{ id: item.id, name: item.name }],
+                    primaryLabel: '删除',
+                    payload: { type: 'delete-nodes', nodeIds: [item.id] },
+                  },
+                  tools: [{ id: 'delete-nodes', name: '删除', summary: '待你确认', status: 'needs-confirm', elapsed: '0.5s' }],
+                })}
+                onRevise={(item) => patchAgent({
+                  conflictCard: {
+                    ...agent.conflictCard,
+                    handledIds: [...new Set([...(agent.conflictCard.handledIds || []), item.id])],
+                  },
+                  brandNote: '等待你确认',
+                  body: `已针对「${item.name}」生成修订建议。`,
+                  suggestRevise: {
+                    status: 'open',
+                    draftId: `draft-revise-${item.id}`,
+                    nodeId: item.id,
+                    name: item.name,
+                    changeNote: '根据冲突检测建议修订口径，消除矛盾或重复。',
+                    body: '修订后的正文示例：结论前置，口径与组织库规则对齐。',
+                    expanded: false,
+                    feedbackOpen: false,
+                    feedback: '',
+                  },
+                  tools: [{ id: 'propose-write', name: '提议写入', summary: '建议修订待确认', status: 'needs-confirm', elapsed: '0.5s' }],
+                })}
               />
             ) : null}
             {agent?.preview ? (
@@ -900,43 +942,6 @@ function ThreadTurn({ item, state, userId, onOpen, answerAllowed, copied, onCopy
             ) : null}
             {agent?.modifyResult ? (
               <AgentModifyResult card={agent.modifyResult} onOpen={onOpen} />
-            ) : null}
-            {agent?.conflictCard ? (
-              <AgentConflictCard
-                card={agent.conflictCard}
-                onDelete={(item) => patchAgent({
-                  conflictCard: { ...agent.conflictCard, status: 'handled' },
-                  body: `请确认是否删除「${item.name}」。`,
-                  brandNote: '等待你确认',
-                  opConfirm: {
-                    toolId: 'delete-nodes',
-                    danger: true,
-                    dangerText: '删除后将移入回收站，可在回收站恢复。',
-                    title: `删除「${item.name}」？`,
-                    items: [{ id: item.id, name: item.name }],
-                    primaryLabel: '删除',
-                    payload: { type: 'delete-nodes', nodeIds: [item.id] },
-                  },
-                  tools: [{ id: 'delete-nodes', name: '删除', summary: '待你确认', status: 'needs-confirm', elapsed: '0.5s' }],
-                })}
-                onRevise={(item) => patchAgent({
-                  conflictCard: { ...agent.conflictCard, status: 'handled' },
-                  brandNote: '等待你确认',
-                  body: `已针对「${item.name}」生成修订建议。`,
-                  suggestRevise: {
-                    status: 'open',
-                    draftId: `draft-revise-${item.id}`,
-                    nodeId: item.id,
-                    name: item.name,
-                    changeNote: '根据冲突检测建议修订口径，消除矛盾或重复。',
-                    body: '修订后的正文示例：结论前置，口径与组织库规则对齐。',
-                    expanded: false,
-                    feedbackOpen: false,
-                    feedback: '',
-                  },
-                  tools: [{ id: 'propose-write', name: '提议写入', summary: '建议修订待确认', status: 'needs-confirm', elapsed: '0.5s' }],
-                })}
-              />
             ) : null}
             {agent?.success?.text ? (
               <p className="agent-success-line">

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { CaretDown, CaretRight, FolderSimple, Books } from '@phosphor-icons/react';
 import {
+  destinationBlockedReason,
   destinationPathLabel,
   folderChildren,
   personalSpacesForUser,
@@ -11,7 +12,7 @@ function FolderBranch({ state, spaceId, parentId, depth, value, expanded, toggle
   return folders.map((folder) => {
     const open = expanded.has(folder.id);
     const selected = value?.spaceId === spaceId && value?.parentId === folder.id;
-    const blocked = (blockedIds || []).includes(folder.id);
+    const blocked = !!destinationBlockedReason(state, { spaceId, parentId: folder.id }, blockedIds);
     return (
       <div key={folder.id}>
         <div
@@ -78,6 +79,9 @@ export default function AgentDestTree({
   const nodeCount = spaces.reduce((sum, space) => sum + folderChildren(state, space.id, '').length, spaces.length);
   const showFilter = nodeCount > 8;
   const path = value?.pathLabel || (value ? destinationPathLabel(state, value.spaceId, value.parentId || '') : '请选择目标位置');
+  const currentReason = value?.spaceId
+    ? destinationBlockedReason(state, { spaceId: value.spaceId, parentId: value.parentId || '' }, blockedIds)
+    : (blockedIds?.length ? '' : '');
 
   const toggle = (id) => {
     setExpanded((current) => {
@@ -183,6 +187,7 @@ export default function AgentDestTree({
             );
           })}
           <p className="agent-dest-current" aria-live="polite">{`当前：${path}`}</p>
+          {currentReason ? <p className="agent-dest-blocked" role="alert">{currentReason}</p> : null}
         </div>
       ) : null}
     </div>

@@ -278,3 +278,48 @@ test('library card title CSS avoids break-all for CJK names', () => {
 test('qa-style questionnaire path untouched by agent planner helpers', () => {
   assert.equal(AGENT_TOOL_CATALOG.find((tool) => tool.id === 'propose-write').name, '提议写入');
 });
+
+test('move phrase keeps destination out of items and resolves named target', () => {
+  const state = seedState();
+  const plan = planAgentTurn(state, userId, '移动「临时备忘甲」到「会议纪要」', []);
+  assert.deepEqual(plan.opConfirm.items.map((item) => item.name), ['临时备忘甲']);
+  assert.equal(plan.opConfirm.title, '移动「临时备忘甲」？');
+  assert.match(plan.opConfirm.destination.pathLabel, /会议纪要/);
+  const multi = planAgentTurn(state, userId, '把「临时备忘甲」和「临时备忘乙」移动到「会议纪要」', []);
+  assert.deepEqual(multi.opConfirm.items.map((item) => item.name), ['临时备忘甲', '临时备忘乙']);
+});
+
+test('copy and rename use the named object', () => {
+  const state = seedState();
+  const copy = planAgentTurn(state, userId, '复制「临时备忘甲」', []);
+  assert.equal(copy.opConfirm.title, '复制「临时备忘甲」？');
+  const rename = planAgentTurn(state, userId, '重命名「临时备忘甲」为「X」', []);
+  assert.deepEqual(rename.opConfirm.rename, { from: '临时备忘甲', to: 'X' });
+});
+
+test('查重 goes to conflict card, not standalone dedup panel', () => {
+  const state = seedState();
+  const plan = planAgentTurn(state, userId, '查重「示例文稿」', []);
+  assert.equal(plan.dedup, null);
+  assert.ok(plan.conflictCard?.similar?.length);
+});
+
+test('ask-library keeps user named new-file title', () => {
+  const state = seedState();
+  const plan = planAgentTurn(state, userId, '建议新增文件「复核A2」', []);
+  assert.equal(plan.askTargetLibrary?.title, '复核A2');
+});
+
+test('stale move destination asks to reselect instead of creating folder', () => {
+  const state = seedState();
+  assert.throws(
+    () => applyAgentAction(state, userId, {
+      type: 'move-nodes',
+      nodeIds: ['doc-temp-a'],
+      spaceId: 'space-personal',
+      parentId: 'missing-folder',
+      parentName: '会议纪要',
+    }),
+    /所选文件夹已失效，请重新选择/,
+  );
+});

@@ -95,7 +95,7 @@ test('Agent 演示会话固定 id，近 7 天，覆盖关键交互卡', () => {
   assert.ok(!agents.some((agent) => (agent.suggestCreate?.status === 'open') && (agent.suggestCreate?.dedup?.length)));
 });
 
-test('演示会话 demoRevision 低于 3 时强制整段替换', () => {
+test('演示会话 demoRevision 低于 4 时强制整段替换', () => {
   const stale = [{
     id: AGENT_DEMO_HISTORY_ID,
     title: AGENT_DEMO_HISTORY_TITLE,
