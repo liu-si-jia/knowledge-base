@@ -1,5 +1,6 @@
 import { originalPosition, libraryType, contentTree } from './access.js';
 import { PROTECTED_REVIEW_DOC_IDS, REVIEW_DOC_SAMPLE, REVIEW_LIBRARY_ID, REVIEW_LIBRARY_NAME, toolLabel } from './agentToolCatalog.js';
+import { defaultDestination, destinationPathLabel } from './agentDest.js';
 
 const PERSONAL_ID = 'space-personal';
 const PERSONAL_NAME = '周宁的个人知识库';
@@ -92,6 +93,10 @@ function baseTurn({ brandNote, body, tools, extras = {}, ...rest }) {
     splitHint: null,
     success: null,
     autoApply: null,
+    suggestCreate: null,
+    suggestRevise: null,
+    modifyResult: null,
+    conflictCard: null,
     ...extras,
     ...rest,
   };
@@ -306,6 +311,7 @@ export function planAgentTurn(state, userId, question, knowledge = []) {
   // Create doc preview
   if (/新建文档|创建文档|写一篇/.test(q)) {
     const name = (q.match(/[「"]([^」"]+)[」"]/) || [])[1] || '周会纪要';
+    const dest = defaultDestination(state, userId, knowledge);
     return baseTurn({
       brandNote: '等待你确认',
       body: '已准备新建预览，确认前个人库列表不会变化。',
@@ -317,16 +323,17 @@ export function planAgentTurn(state, userId, question, knowledge = []) {
         fields: [
           { label: '名称', value: name },
           { label: '类型', value: '文档' },
-          { label: '目标位置', value: libraryPath(space) },
         ],
+        destination: dest,
         primaryLabel: '创建',
-        payload: { type: 'create-doc', name, spaceId: space?.id || PERSONAL_ID, parentId: '', format: 'doc' },
+        payload: { type: 'create-doc', name, spaceId: dest.spaceId, parentId: dest.parentId || '', format: 'doc' },
       },
     });
   }
 
   if (/建文件夹|新建文件夹|创建文件夹/.test(q)) {
     const name = (q.match(/[「"]([^」"]+)[」"]/) || [])[1] || '会议纪要';
+    const dest = defaultDestination(state, userId, knowledge);
     return baseTurn({
       brandNote: '等待你确认',
       body: '已准备文件夹预览，确认前列表不变。',
@@ -338,16 +345,17 @@ export function planAgentTurn(state, userId, question, knowledge = []) {
         fields: [
           { label: '名称', value: name },
           { label: '类型', value: '文件夹' },
-          { label: '目标位置', value: libraryPath(space) },
         ],
+        destination: dest,
         primaryLabel: '创建',
-        payload: { type: 'create-folder', name, spaceId: space?.id || PERSONAL_ID, parentId: '' },
+        payload: { type: 'create-folder', name, spaceId: dest.spaceId, parentId: dest.parentId || '' },
       },
     });
   }
 
   if (/上传/.test(q) && !/附件/.test(q)) {
     const fileName = (q.match(/[「"]([^」"]+)[」"]/) || [])[1] || '会议纪要.pdf';
+    const dest = defaultDestination(state, userId, knowledge);
     return baseTurn({
       brandNote: '等待你确认',
       body: '已准备上传预览。作曲器里的附件不会假装已经进库。',
@@ -360,10 +368,10 @@ export function planAgentTurn(state, userId, question, knowledge = []) {
           { label: '名称', value: fileName },
           { label: '类型', value: '文件' },
           { label: '大小', value: '248 KB' },
-          { label: '目标位置', value: libraryPath(space) },
         ],
+        destination: dest,
         primaryLabel: '上传',
-        payload: { type: 'upload-files', name: fileName, spaceId: space?.id || PERSONAL_ID, parentId: '', sizeLabel: '248 KB' },
+        payload: { type: 'upload-files', name: fileName, spaceId: dest.spaceId, parentId: dest.parentId || '', sizeLabel: '248 KB' },
       },
     });
   }
@@ -407,21 +415,10 @@ export function planAgentTurn(state, userId, question, knowledge = []) {
   }
 
   if (/删除知识库|删库/.test(q)) {
-    const name = (q.match(/[「"]([^」"]+)[」"]/) || [])[1] || '临时备忘库';
-    const target = state.spaces.find((item) => !item.deletedAt && item.kind === 'personal' && item.name === name && item.id !== PERSONAL_ID && item.id !== REVIEW_LIBRARY_ID);
     return baseTurn({
-      brandNote: '等待你确认',
-      body: '删除知识库为危险操作，确认后库及内容进入回收站。',
-      tools: [tool('delete-library', '待你确认', 'needs-confirm')],
-      opConfirm: {
-        toolId: 'delete-library',
-        danger: true,
-        dangerText: '删除后知识库将进入回收站，可在回收站恢复。',
-        title: `删除知识库「${name}」？`,
-        items: [{ name }],
-        primaryLabel: '删除',
-        payload: { type: 'delete-library', spaceId: target?.id || '', name },
-      },
+      brandNote: '未能完成操作',
+      body: 'Agent 暂不支持删除知识库。请到人侧知识库设置处理。',
+      tools: [tool('list-nodes', 'Agent 暂不支持该操作', 'failed')],
     });
   }
 
@@ -462,24 +459,30 @@ export function planAgentTurn(state, userId, question, knowledge = []) {
       });
     }
     const destName = names.find((name) => name === '会议纪要') || '会议纪要';
-    const dest = folder || { id: '', name: destName };
+    const destFolder = folder || { id: '', name: destName };
+    const dest = {
+      spaceId: space?.id || PERSONAL_ID,
+      parentId: destFolder.id || '',
+      pathLabel: libraryPath(space, destFolder.name || '全部'),
+    };
     return baseTurn({
       brandNote: '等待你确认',
-      body: '确认前位置不会变化。',
+      body: '确认前位置不会变化。可在确认卡中改选目标位置。',
       tools: [tool('move-nodes', '待你确认', 'needs-confirm')],
       opConfirm: {
         toolId: 'move-nodes',
         danger: false,
-        title: items.length > 1 ? `移动 ${items.length} 项到「${dest.name}」？` : `移动「${items[0].name}」到「${dest.name}」？`,
+        title: items.length > 1 ? `移动 ${items.length} 项？` : `移动「${items[0].name}」？`,
         items: items.map((item) => ({ id: item.id, name: item.name })),
-        impact: `目标：${libraryPath(space, dest.name)}`,
+        destination: dest,
+        blockedIds: items.map((item) => item.id),
         primaryLabel: '确认',
         payload: {
           type: 'move-nodes',
           nodeIds: items.map((item) => item.id),
-          spaceId: space?.id || PERSONAL_ID,
-          parentId: dest.id || '',
-          parentName: dest.name,
+          spaceId: dest.spaceId,
+          parentId: dest.parentId || '',
+          parentName: destFolder.name || '全部',
         },
       },
     });
@@ -490,18 +493,19 @@ export function planAgentTurn(state, userId, question, knowledge = []) {
     if (!target) {
       return baseTurn({ brandNote: '未能完成操作', body: '没有可复制的对象。', tools: [tool('copy-nodes', '失败', 'failed')] });
     }
+    const dest = defaultDestination(state, userId, knowledge);
     return baseTurn({
       brandNote: '等待你确认',
-      body: '确认前不会生成副本。',
+      body: '确认前不会生成副本。可在确认卡中改选目标位置。',
       tools: [tool('copy-nodes', '待你确认', 'needs-confirm')],
       opConfirm: {
         toolId: 'copy-nodes',
         danger: false,
         title: `复制「${target.name}」？`,
         items: [{ id: target.id, name: target.name }],
-        impact: `副本将放在 ${libraryPath(space)}`,
+        destination: dest,
         primaryLabel: '确认',
-        payload: { type: 'copy-nodes', nodeIds: [target.id], spaceId: space?.id || PERSONAL_ID, parentId: '' },
+        payload: { type: 'copy-nodes', nodeIds: [target.id], spaceId: dest.spaceId, parentId: dest.parentId || '' },
       },
     });
   }
@@ -587,145 +591,166 @@ export function planAgentTurn(state, userId, question, knowledge = []) {
     });
   }
 
-  // Restore
+  // Restore — Agent offline
   if (/恢复/.test(q)) {
-    const deleted = state.nodes.filter((node) => node.deletedAt && node.spaceId === (space?.id || PERSONAL_ID));
-    const target = deleted[0];
-    if (!target) {
-      return baseTurn({
-        brandNote: '未能完成操作',
-        body: '回收站里还没有可恢复的内容。请先通过删除确认造一条样例（恢复示例不会生成回收站条目）。',
-        tools: [tool('restore-nodes', '回收站为空', 'failed')],
-      });
-    }
-    const restorePath = target.originalLocation || libraryPath(space);
     return baseTurn({
-      brandNote: '等待你确认',
-      body: '确认前回收站条目仍在，个人库列表不变。',
-      tools: [tool('restore-nodes', '待你确认', 'needs-confirm')],
-      opConfirm: {
-        toolId: 'restore-nodes',
-        danger: false,
-        title: `恢复「${target.name}」？`,
-        items: [{ id: target.id, name: target.name }],
-        restoreTo: restorePath,
-        primaryLabel: '确认',
-        payload: { type: 'restore-nodes', nodeId: target.id },
-      },
+      brandNote: '未能完成操作',
+      body: 'Agent 暂不支持恢复。请到人侧回收站处理。',
+      tools: [tool('list-nodes', 'Agent 暂不支持该操作', 'failed')],
     });
   }
 
-  // Permanent delete
+  // Permanent delete — Agent offline
   if (/永久删除|彻底删除/.test(q)) {
-    const deleted = state.nodes.filter((node) => node.deletedAt && node.spaceId === (space?.id || PERSONAL_ID));
-    const target = deleted[0];
-    if (!target) {
-      return baseTurn({
-        brandNote: '未能完成操作',
-        body: '回收站里还没有可永久删除的内容。请先造一条删除样例。',
-        tools: [tool('permanent-delete', '回收站为空', 'failed')],
-      });
-    }
     return baseTurn({
-      brandNote: '等待你确认',
-      body: '永久删除后不可恢复。',
-      tools: [tool('permanent-delete', '待你确认', 'needs-confirm')],
-      opConfirm: {
-        toolId: 'permanent-delete',
-        danger: true,
-        dangerText: '永久删除后不可恢复。',
-        title: `永久删除「${target.name}」？`,
-        items: [{ id: target.id, name: target.name }],
-        primaryLabel: '永久删除',
-        payload: { type: 'permanent-delete', nodeId: target.id },
+      brandNote: '未能完成操作',
+      body: 'Agent 暂不支持永久删除。请到人侧回收站处理。',
+      tools: [tool('list-nodes', 'Agent 暂不支持该操作', 'failed')],
+    });
+  }
+
+  // Knowledge conflict card (independent)
+  if (/知识冲突|冲突检测|查重|疑似重复|逻辑矛盾/.test(q) && !/写入|新建|修订/.test(q)) {
+    const sample = state.nodes.find((node) => node.id === REVIEW_DOC_SAMPLE && !node.deletedAt);
+    const noteDoc = note;
+    return baseTurn({
+      brandNote: '已完成冲突检测',
+      body: '发现需要你处理的知识冲突。可对某个文件发起删除或修改。',
+      tools: [tool('dedup-search', '已汇总相似与矛盾', 'success')],
+      conflictCard: {
+        status: 'open',
+        similar: [
+          {
+            id: sample?.id || 'doc-agent-sample',
+            name: sample?.name || '示例文稿',
+            reason: '与待写入主题高度相似，疑似重复。',
+            similarity: '85%',
+          },
+        ].filter((item) => item.id),
+        contradictions: noteDoc ? [
+          {
+            id: noteDoc.id,
+            name: noteDoc.name,
+            lines: [
+              '口径 A：个人资料协作前须先移入组织库。',
+              '口径 B：个人库内可直接邀请协作者（与现行规则冲突）。',
+              '建议：以组织库协作为准，个人库保持仅本人。',
+            ],
+          },
+        ] : [],
       },
     });
   }
 
-  // File-type revise explanation path
-  // Demo path has no replaceNodeId / no source PDF node — creates a new structured doc on confirm.
+  // User-specified modify → C (direct apply, no confirm)
+  if ((/把[「"].+[」"]\s*(改成|改为|更新为)|修改[「"].+[」"]|更新文档[「"]/.test(q) || /指定修改/.test(q)) && /「|“|"/.test(q)) {
+    const name = (q.match(/[「"]([^」"]+)[」"]/) || [])[1];
+    const target = (name && (findByName(ownedPersonalNodes(state, userId), name) || findByName(nodes, name))) || note;
+    if (!target) {
+      return baseTurn({ brandNote: '未能完成操作', body: '没有找到要修改的文件。', tools: [tool('propose-write', '无对象', 'failed')] });
+    }
+    const nextBody = '一、已按你的指定更新\n二、关键结论已替换\n三、可直接检索生效内容';
+    const changeNote = `已按你的要求修改「${target.name}」。`;
+    return baseTurn({
+      brandNote: '已写入个人知识库',
+      body: `${changeNote}修改已生效，可检索。`,
+      tools: [tool('propose-write', '已指定修改并生效', 'success')],
+      modifyResult: {
+        status: 'applied',
+        nodeId: target.id,
+        name: target.name,
+        changeNote,
+        body: nextBody,
+        expanded: false,
+      },
+      autoApply: { type: 'apply-modify-result', nodeId: target.id, body: nextBody, name: target.name },
+    });
+  }
+
+  // Suggest revise → B
+  if (/建议修订|修订「|改改这份|帮我改改/.test(q) || (/修订/.test(q) && /示例文稿|本周要整理的口径/.test(q))) {
+    const name = (q.match(/[「"]([^」"]+)[」"]/) || [])[1];
+    const owned = ownedPersonalNodes(state, userId);
+    const target = (name && (findByName(owned, name) || findByName(nodes, name)))
+      || state.nodes.find((node) => node.id === REVIEW_DOC_SAMPLE && !node.deletedAt)
+      || note;
+    if (!target) {
+      return baseTurn({ brandNote: '未能完成操作', body: '没有找到可修订的文件。', tools: [tool('propose-write', '无对象', 'failed')] });
+    }
+    const draftId = `draft-revise-${target.id}`;
+    const body = `${String(target.body || '').slice(0, 120)}\n\n——\n建议修订稿：结构更清晰，结论前置。`;
+    return baseTurn({
+      brandNote: '等待你确认',
+      body: `已生成对「${target.name}」的修订建议。接受后将覆盖原文并立即生效。`,
+      tools: [tool('propose-write', '建议修订待确认', 'needs-confirm')],
+      suggestRevise: {
+        status: 'open',
+        draftId,
+        nodeId: target.id,
+        name: target.name,
+        changeNote: '重排结构、压缩冗余，并补充可检索结论句。',
+        body,
+        expanded: false,
+        feedbackOpen: false,
+        feedback: '',
+      },
+    });
+  }
+
+  // File-type demo → A suggest-create (new structured doc, not overwrite)
   if (/文件型|覆盖原文件|PDF|PPT/.test(q) && /修订|写入|覆盖/.test(q)) {
     if (!targetMeta.asked || targetMeta.nonPersonal) {
       return askWhichPersonalLibrary(baseTurn, state, userId, targetMeta);
     }
-    const draftId = `draft-${Date.now()}`;
+    const dest = {
+      spaceId: targetMeta.spaceId || space?.id || PERSONAL_ID,
+      parentId: '',
+      pathLabel: destinationPathLabel(state, targetMeta.spaceId || space?.id || PERSONAL_ID, ''),
+    };
     const title = '会议纪要（结构化修订稿）';
-    const summary = '将 PDF/PPT 修订说明整理为在线结构化文稿。本轮无原文件样例，确认后新建文稿，未覆盖原文件（演示说明、未实删文件）。';
-    const body = '演示说明：本轮不预置「季度汇报.pdf」样例，确认后将新建结构化文稿，不会覆盖或删除任何原 PDF/PPT。\n\n一、结论\n二、待办';
-    const top = dedupTop3(state, userId, title, body);
-    const targetSpaceId = targetMeta.spaceId || space?.id || PERSONAL_ID;
-    const targetSpace = state.spaces.find((item) => item.id === targetSpaceId) || space;
+    const body = '演示说明：本轮不预置「季度汇报.pdf」样例，接受后将新建结构化文稿，不会覆盖或删除任何原 PDF/PPT。\n\n一、结论\n二、待办';
     return baseTurn({
       brandNote: '等待你确认',
-      body: '已生成结构化修订稿（待审）。本轮无原 PDF/PPT 样例，确认后新建文稿，未覆盖原文件。',
-      tools: [
-        tool('dedup-search', `相似 Top ${top.length}`, 'success'),
-        tool('propose-write', '已生成结构化修订稿（待审）', 'needs-confirm'),
-      ],
-      dedup: top,
-      archive: {
-        draftId,
-        status: 'pending',
+      body: '已生成结构化文稿建议。本轮无原 PDF/PPT 样例，接受后新建文稿，未覆盖原文件。',
+      tools: [tool('propose-write', '建议新增结构化文稿', 'needs-confirm')],
+      suggestCreate: {
+        status: 'open',
+        draftId: 'draft-file-demo',
         title,
-        summary,
+        typeLabel: '文档',
         body,
         expanded: false,
-        source: { label: '对话修订（文件型说明）', excerpt: '无 PDF 样例时的文案演示路径' },
-        dedup: top,
-        targetSpaceId,
-        targetPath: libraryPath(targetSpace),
-        fileRevise: { fileName: '季度汇报.pdf' },
-        rejectConfirm: false,
-        feedbackOpen: false,
-        feedback: '',
+        destination: dest,
+        fileRevise: { fileName: '季度汇报.pdf', note: '演示说明、未实删文件' },
       },
     });
   }
 
-  // Propose write
-  if (/写入|存档|沉淀|提议写入|整理.*进|保存到知识库/.test(q)) {
-    // §13 / N1: only default to a library when the composer already @ a personal library.
-    // Unmentioned (@ asked === false) or @ non-personal must ask first — never silent-write to space-personal.
+  // Suggest create → A (replaces archive pending write path)
+  if (/写入|存档|沉淀|提议写入|整理.*进|保存到知识库|建议新增/.test(q)) {
     if (!targetMeta.asked || targetMeta.nonPersonal) {
       return askWhichPersonalLibrary(baseTurn, state, userId, targetMeta);
     }
-
-    const aboutSample = /示例文稿/.test(q);
-    const title = aboutSample ? '示例文稿 · 修订稿' : ((q.match(/[「"]([^」"]+)[」"]/) || [])[1] || '对话沉淀说明');
-    const summary = aboutSample
-      ? '根据对话整理的示例文稿修订，确认后写入「原型评审资料」。'
-      : '根据当前对话整理的要点，确认后写入个人知识库，方可检索。';
-    const body = aboutSample
-      ? '供原型评审阅读，非线上帮助中心。\n\n本轮修订要点：\n1. 打回覆盖同一 draftId。\n2. 确认以当时正文为准。\n3. 与问卷卡严格区分。'
-      : '一、背景\n整理自 Agent 对话。\n\n二、要点\n1. 个人库操作需确认分级。\n2. 写入先待审。\n3. 生效后方可搜索。';
-    const top = dedupTop3(state, userId, title, body);
-    const targetSpaceId = aboutSample ? REVIEW_LIBRARY_ID : (targetMeta.spaceId || space?.id || PERSONAL_ID);
-    const targetSpace = state.spaces.find((item) => item.id === targetSpaceId) || space;
-    const draftId = `draft-${Date.now()}`;
+    const title = ((q.match(/[「"]([^」"]+)[」"]/) || [])[1] || '对话沉淀说明');
+    const dest = {
+      spaceId: targetMeta.spaceId || space?.id || PERSONAL_ID,
+      parentId: '',
+      pathLabel: destinationPathLabel(state, targetMeta.spaceId || space?.id || PERSONAL_ID, ''),
+    };
+    const body = '一、背景\n整理自 Agent 对话。\n\n二、要点\n1. 建议新增接受后立即生效可检索。\n2. 无待审态。\n3. 目标位置可树选。';
     return baseTurn({
       brandNote: '等待你确认',
-      body: '已生成待审稿，并完成查重。请在存档确认卡中确认、打回或拒绝。',
-      tools: [
-        tool('dedup-search', `相似 Top ${top.length}`, 'success'),
-        tool('propose-write', '待审草稿已建立', 'needs-confirm'),
-      ],
-      dedup: top,
-      archive: {
-        draftId,
-        status: 'pending',
+      body: '已生成建议新增内容。接受后立即写入所选个人库并可检索。',
+      tools: [tool('propose-write', '建议新增待确认', 'needs-confirm')],
+      suggestCreate: {
+        status: 'open',
+        draftId: `draft-create-${Date.now()}`,
         title,
-        summary,
+        typeLabel: '文档',
         body,
         expanded: false,
-        source: { label: aboutSample ? '示例文稿' : '当前对话', excerpt: q.slice(0, 80) },
-        dedup: top,
-        targetSpaceId,
-        targetPath: libraryPath(targetSpace),
+        destination: dest,
         fileRevise: null,
-        rejectConfirm: false,
-        feedbackOpen: false,
-        feedback: '',
-        replaceNodeId: aboutSample ? REVIEW_DOC_SAMPLE : '',
       },
     });
   }
@@ -742,26 +767,28 @@ export function planAgentTurn(state, userId, question, knowledge = []) {
   return baseTurn({
     brandNote: '已完成检索与读取',
     body: [
-      '我可以在个人知识库里帮你：列出/搜索/打开、新建与上传（先预览）、重命名/移动/复制/删除（确认卡）、提议写入（存档确认）、查重、收藏与置顶等。',
+      '我可以在个人知识库里帮你：列出/搜索/打开、新建与上传（预览可选目标位置）、重命名/移动/复制/删除（确认卡）、建议新增/建议修订/指定修改、知识冲突检测、收藏与置顶等。',
       '',
-      '试试：「列出个人知识库内容」「新建文档「周会纪要」」「删除「临时备忘甲」」「把结论写入知识库」「删掉那个文件」。',
+      '试试：「列出个人知识库内容」「新建文档「周会纪要」」「删除「临时备忘甲」」「把结论写入知识库」「建议修订「示例文稿」」「知识冲突检测」。',
     ].join('\n'),
     tools: [tool('list-nodes', '已给出能力说明', 'success')],
   });
 }
 
-export function rewriteArchiveDraft(archive, feedback) {
+export function rewriteSuggestRevise(card, feedback) {
   const note = String(feedback || '').trim() || '请写得更短一些';
   return {
-    ...archive,
-    status: 'pending',
-    title: archive.title.includes('修订') ? archive.title : `${archive.title}（已按意见调整）`,
-    summary: `已按你的意见调整：${note.slice(0, 40)}。请再次确认。`,
-    body: `${archive.body}\n\n——\n按打回意见补充：${note}`,
+    ...card,
+    status: 'open',
+    changeNote: `已按你的意见调整：${note.slice(0, 40)}。`,
+    body: `${card?.body || ''}\n\n——\n按重新生成意见补充：${note}`,
     feedbackOpen: false,
     feedback: '',
-    rejectConfirm: false,
   };
+}
+
+export function rewriteArchiveDraft(archive, feedback) {
+  return rewriteSuggestRevise(archive, feedback);
 }
 
 export { nodeRef, pathFor, PERSONAL_ID, PERSONAL_NAME, libraryPath };

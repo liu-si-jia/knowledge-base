@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { CaretDown, CaretRight, FileText, Folder } from '@phosphor-icons/react';
+import AgentDestTree from './AgentDestTree.jsx';
 
 function StatusDotRow({ tool }) {
   const status = tool.status || 'queued';
@@ -78,10 +79,11 @@ export function AgentClarify({ clarify, onPick }) {
   );
 }
 
-export function AgentPreviewBlock({ preview, busy, onCancel, onConfirm }) {
+export function AgentPreviewBlock({ preview, busy, onCancel, onConfirm, state, userId, onDestinationChange }) {
   if (!preview) return null;
   const cancelled = preview.status === 'cancelled';
   const done = preview.status === 'done';
+  const destMissing = preview.destination && !preview.destination.spaceId;
   return (
     <section className="agent-preview-block" aria-label="预览">
       <div className="agent-preview-head">
@@ -90,19 +92,28 @@ export function AgentPreviewBlock({ preview, busy, onCancel, onConfirm }) {
         {cancelled ? <em style={{ fontSize: 12, color: '#9096a0', fontStyle: 'normal' }}>已取消</em> : null}
       </div>
       <div className="agent-preview-body">
-        {(preview.fields || []).map((field) => (
+        {(preview.fields || []).filter((field) => field.label !== '目标位置').map((field) => (
           <div className="agent-field-row" key={field.label}>
             <span>{field.label}</span>
             <strong title={field.value}>{field.value}</strong>
           </div>
         ))}
+        {preview.destination && state ? (
+          <AgentDestTree
+            state={state}
+            userId={userId}
+            value={preview.destination}
+            disabled={cancelled || done || busy}
+            onChange={onDestinationChange}
+          />
+        ) : null}
       </div>
       <div className="agent-card-foot">
         <button type="button" className="agent-btn" disabled={cancelled || done || busy} onClick={onCancel}>取消</button>
         <button
           type="button"
           className={`agent-btn agent-btn-primary${busy ? ' is-loading' : ''}${done ? ' is-done' : ''}`}
-          disabled={cancelled || done || busy}
+          disabled={cancelled || done || busy || destMissing}
           onClick={onConfirm}
         >
           {done ? '已创建' : busy ? `${preview.primaryLabel || '创建'}中…` : (preview.primaryLabel || '创建')}
@@ -112,13 +123,14 @@ export function AgentPreviewBlock({ preview, busy, onCancel, onConfirm }) {
   );
 }
 
-export function AgentOpConfirm({ card, busy, onCancel, onConfirm }) {
+export function AgentOpConfirm({ card, busy, onCancel, onConfirm, state, userId, onDestinationChange }) {
   if (!card) return null;
   const done = card.status === 'done';
   const cancelled = card.status === 'cancelled';
   const [renameValue, setRenameValue] = useState(card.rename?.to || '');
   const isRename = card.toolId === 'rename-node';
-  const primaryDisabled = cancelled || done || busy || (isRename && !String(renameValue || '').trim());
+  const destMissing = card.destination && !card.destination.spaceId;
+  const primaryDisabled = cancelled || done || busy || destMissing || (isRename && !String(renameValue || '').trim());
   const items = card.items || [];
   return (
     <section className={`agent-op-confirm${card.danger ? ' is-danger' : ''}`} aria-label="操作确认">
@@ -153,13 +165,23 @@ export function AgentOpConfirm({ card, busy, onCancel, onConfirm }) {
             <strong>{row.value}</strong>
           </div>
         ))}
+        {card.destination && state ? (
+          <AgentDestTree
+            state={state}
+            userId={userId}
+            value={card.destination}
+            disabled={cancelled || done || busy}
+            blockedIds={card.blockedIds || []}
+            onChange={onDestinationChange}
+          />
+        ) : null}
         {card.restoreTo ? (
           <div className="agent-restore-to">
             <span>恢复到</span>
             {`恢复到：${card.restoreTo}`}
           </div>
         ) : null}
-        {card.impact ? <p className="agent-op-impact">{card.impact}</p> : null}
+        {card.impact && !card.destination ? <p className="agent-op-impact">{card.impact}</p> : null}
       </div>
       <div className="agent-card-foot">
         <button type="button" className="agent-btn" disabled={cancelled || done || busy} onClick={onCancel}>取消</button>
@@ -348,3 +370,10 @@ export function AgentDocSegments({ segments, onMore }) {
     </div>
   );
 }
+
+export {
+  AgentSuggestCreate,
+  AgentSuggestRevise,
+  AgentModifyResult,
+  AgentConflictCard,
+} from './agentWritePanels.jsx';

@@ -9,13 +9,13 @@ import { readFileSync } from 'node:fs';
 
 const userId = 'zhou-ning';
 
-test('catalog has 24 immutable tool ids', () => {
-  assert.equal(AGENT_TOOL_CATALOG.length, 24);
+test('catalog has 21 tool ids without restore/permanent-delete/delete-library', () => {
+  assert.equal(AGENT_TOOL_CATALOG.length, 21);
   assert.deepEqual(AGENT_TOOL_CATALOG.map((tool) => tool.id), [
     'list-nodes', 'search-kb', 'open-doc', 'get-meta', 'locate-node',
     'create-doc', 'create-folder', 'create-personal-library', 'upload-files',
-    'rename-node', 'move-nodes', 'copy-nodes', 'delete-nodes', 'restore-nodes', 'permanent-delete',
-    'download-node', 'print-node', 'favorite-node', 'pin-item', 'update-library', 'delete-library',
+    'rename-node', 'move-nodes', 'copy-nodes', 'delete-nodes',
+    'download-node', 'print-node', 'favorite-node', 'pin-item', 'update-library',
     'propose-write', 'dedup-search', 'rewrite-draft',
   ]);
 });
@@ -75,13 +75,14 @@ test('agent list/search/clarify/split/preview/archive plans', () => {
 
   const preview = planAgentTurn(state, userId, '新建文档「周会纪要」', knowledge);
   assert.equal(preview.preview?.toolId, 'create-doc');
-  assert.ok(!state.nodes.some((node) => node.name === '周会纪要'));
+  assert.ok(preview.preview?.destination?.spaceId);
+  assert.ok(!state.nodes.some((node) => node.name === '周会纪要' && node.type === 'doc'));
 
-  const archive = planAgentTurn(state, userId, '把对示例文稿的修订写入知识库', knowledge);
-  assert.ok(archive.archive?.draftId);
-  assert.equal(archive.archive.status, 'pending');
-  assert.equal(archive.dedup.length, 3);
-  assert.equal(archive.archive.dedup.length, 3);
+  const suggest = planAgentTurn(state, userId, '把结论写入知识库', knowledge);
+  assert.ok(suggest.suggestCreate);
+  assert.equal(suggest.suggestCreate.status, 'open');
+  assert.equal(suggest.archive, null);
+  assert.ok(!suggest.suggestCreate.dedup);
 });
 
 test('rename confirm allows editable name and apply uses confirmed name', () => {
@@ -92,39 +93,42 @@ test('rename confirm allows editable name and apply uses confirmed name', () => 
   assert.ok(result.state.nodes.some((node) => node.id === plan.opConfirm.payload.nodeId && node.name === '卡内改名后的标题'));
 });
 
-test('delete then restore path and permanent delete', () => {
-  let state = seedState();
-  const target = state.nodes.find((node) => node.name === '临时备忘甲');
-  state = applyAgentAction(state, userId, { type: 'delete-nodes', nodeIds: [target.id] }).state;
-  assert.ok(state.nodes.find((node) => node.id === target.id)?.deletedAt);
+test('Agent offline restore / permanent-delete / delete-library', () => {
+  const state = seedState();
   const restorePlan = planAgentTurn(state, userId, '恢复刚才删除的内容', []);
-  assert.match(restorePlan.opConfirm.restoreTo, /恢复到：|周宁的个人知识库/);
-  state = applyAgentAction(state, userId, restorePlan.opConfirm.payload).state;
-  assert.ok(!state.nodes.find((node) => node.id === target.id)?.deletedAt);
-
-  state = applyAgentAction(state, userId, { type: 'delete-nodes', nodeIds: [target.id] }).state;
+  assert.equal(restorePlan.opConfirm, null);
+  assert.match(restorePlan.body, /暂不支持恢复/);
   const permanent = planAgentTurn(state, userId, '永久删除回收站里的内容', []);
-  state = applyAgentAction(state, userId, permanent.opConfirm.payload).state;
-  assert.ok(!state.nodes.some((node) => node.id === target.id));
+  assert.equal(permanent.opConfirm, null);
+  assert.match(permanent.body, /暂不支持永久删除/);
+  const dellib = planAgentTurn(state, userId, '删除知识库「临时备忘库」', []);
+  assert.equal(dellib.opConfirm, null);
+  assert.match(dellib.body, /暂不支持删除知识库/);
+  assert.ok(!AGENT_TOOL_CATALOG.some((tool) => ['restore-nodes', 'permanent-delete', 'delete-library'].includes(tool.id)));
 });
 
-test('archive confirm writes searchable doc; pending draft not in nodes; rewrite keeps draftId', () => {
+test('suggest-create accept writes searchable doc; revise regenerate keeps draftId', () => {
   let state = seedState();
   const plan = planAgentTurn(state, userId, '把结论写入知识库', [{ type: 'library', id: 'space-personal', name: '周宁的个人知识库' }]);
-  const draftId = plan.archive.draftId;
-  assert.ok(!searchKnowledge(state, userId, plan.archive.title).some((row) => row.name === plan.archive.title));
-  const rewritten = rewriteArchiveDraft(plan.archive, '写短一点');
-  assert.equal(rewritten.draftId, draftId);
-  assert.equal(rewritten.status, 'pending');
-  assert.match(rewritten.summary, /按你的意见/);
+  assert.ok(plan.suggestCreate);
+  assert.equal(plan.archive, null);
+  assert.ok(!searchKnowledge(state, userId, plan.suggestCreate.title).some((row) => row.name === plan.suggestCreate.title));
   const confirmed = applyAgentAction(state, userId, {
-    type: 'confirm-archive',
+    type: 'accept-suggest-create',
     title: '沉淀确认稿',
-    body: rewritten.body,
-    targetSpaceId: 'space-personal',
+    body: plan.suggestCreate.body,
+    targetSpaceId: plan.suggestCreate.destination.spaceId,
+    parentId: plan.suggestCreate.destination.parentId || '',
   });
   state = confirmed.state;
   assert.ok(searchKnowledge(state, userId, '沉淀确认稿').some((row) => row.name === '沉淀确认稿'));
+
+  const revise = planAgentTurn(state, userId, '建议修订「示例文稿」', []);
+  const draftId = revise.suggestRevise.draftId;
+  const rewritten = rewriteArchiveDraft(revise.suggestRevise, '写短一点');
+  assert.equal(rewritten.draftId, draftId);
+  assert.equal(rewritten.status, 'open');
+  assert.match(rewritten.changeNote, /按你的意见/);
 });
 
 test('batch delete lists all names and refuses shared targets', () => {
@@ -150,15 +154,18 @@ test('N1: without @ must ask target personal library before archive card', () =>
     { type: 'library', id: 'space-personal', name: '周宁的个人知识库' },
   ]);
   assert.equal(withPersonal.askTargetLibrary, null);
-  assert.ok(withPersonal.archive?.draftId);
-  assert.equal(withPersonal.archive.targetSpaceId, 'space-personal');
+  assert.ok(withPersonal.suggestCreate?.draftId || withPersonal.suggestCreate?.title);
+  assert.equal(withPersonal.suggestCreate.status, 'open');
+  assert.equal(withPersonal.suggestCreate.destination.spaceId, 'space-personal');
+  assert.equal(withPersonal.archive, null);
 
   const withReview = planAgentTurn(state, userId, '把结论写入知识库', [
     { type: 'library', id: REVIEW_LIBRARY_ID, name: '原型评审资料' },
   ]);
   assert.equal(withReview.askTargetLibrary, null);
-  assert.ok(withReview.archive?.draftId);
-  assert.equal(withReview.archive.targetSpaceId, REVIEW_LIBRARY_ID);
+  assert.ok(withReview.suggestCreate);
+  assert.equal(withReview.suggestCreate.destination.spaceId, REVIEW_LIBRARY_ID);
+  assert.equal(withReview.archive, null);
 
   const withPlaza = planAgentTurn(state, userId, '把结论写入知识库', [
     { type: 'library', id: 'space-plaza', name: '组织知识广场' },
@@ -175,14 +182,11 @@ test('N1: without @ must ask target personal library before archive card', () =>
     { type: 'library', id: 'space-personal', name: '周宁的个人知识库' },
   ]);
   assert.equal(fileWithPersonal.askTargetLibrary, null);
-  assert.ok(fileWithPersonal.archive?.fileRevise?.fileName);
-  assert.equal(fileWithPersonal.archive.targetSpaceId, 'space-personal');
-  assert.ok(!fileWithPersonal.archive.replaceNodeId);
-  assert.match(fileWithPersonal.archive.summary, /未覆盖原文件|未实删文件/);
-  assert.match(fileWithPersonal.archive.body, /未覆盖|不会覆盖|未实删|新建/);
-  assert.doesNotMatch(fileWithPersonal.archive.summary, /确认后覆盖原件|原文件不再保留/);
-  assert.doesNotMatch(fileWithPersonal.archive.body, /将覆盖原文件|原 PDF\/PPT 不再保留/);
+  assert.ok(fileWithPersonal.suggestCreate?.fileRevise?.fileName);
+  assert.equal(fileWithPersonal.suggestCreate.destination.spaceId, 'space-personal');
+  assert.match(fileWithPersonal.suggestCreate.body, /未覆盖|不会覆盖|未实删|新建/);
   assert.match(fileWithPersonal.body, /未覆盖原文件/);
+  assert.equal(fileWithPersonal.archive, null);
 });
 
 test('protected review guide docs cannot be deleted by Agent; sample can', () => {
@@ -212,41 +216,28 @@ test('file-revise without replaceNodeId does not claim overwrite', () => {
   const planned = planAgentTurn(state, userId, '文件型修订覆盖 PDF 写入', [
     { type: 'library', id: 'space-personal', name: '周宁的个人知识库' },
   ]);
-  assert.ok(planned.archive);
-  assert.ok(!planned.archive.replaceNodeId);
-  assert.match(planned.archive.summary, /未覆盖原文件|未实删文件/);
-  assert.match(planned.archive.body, /新建|未覆盖|不会覆盖|未实删/);
-  assert.doesNotMatch(planned.archive.summary, /确认后覆盖原件|原文件不再保留/);
-  assert.doesNotMatch(planned.archive.body, /将覆盖原文件「季度汇报\.pdf」|原 PDF\/PPT 不再保留/);
-
+  assert.ok(planned.suggestCreate);
+  assert.equal(planned.archive, null);
+  assert.match(planned.suggestCreate.body, /未覆盖|不会覆盖|新建/);
   const created = applyAgentAction(state, userId, {
-    type: 'confirm-archive',
-    title: planned.archive.title,
-    body: planned.archive.body,
-    targetSpaceId: planned.archive.targetSpaceId,
-    fileRevise: planned.archive.fileRevise,
+    type: 'accept-suggest-create',
+    title: planned.suggestCreate.title,
+    body: planned.suggestCreate.body,
+    targetSpaceId: planned.suggestCreate.destination.spaceId,
+    parentId: '',
+    fileRevise: planned.suggestCreate.fileRevise,
   });
   assert.match(created.message, /未覆盖原文件/);
-  assert.doesNotMatch(created.message, /^已覆盖原文件并生效/);
-  assert.ok(created.state.nodes.some((node) => node.id === created.nodeId && node.name === planned.archive.title));
-
-  const overwritten = applyAgentAction(state, userId, {
-    type: 'confirm-archive',
-    title: '示例文稿',
-    body: '覆盖后的正文',
-    targetSpaceId: REVIEW_LIBRARY_ID,
-    replaceNodeId: REVIEW_DOC_SAMPLE,
-    fileRevise: { fileName: '季度汇报.pdf' },
-  });
-  assert.equal(overwritten.message, '已覆盖原文件并生效。');
-  assert.equal(overwritten.state.nodes.find((node) => node.id === REVIEW_DOC_SAMPLE)?.body, '覆盖后的正文');
+  assert.ok(created.state.nodes.some((node) => node.id === created.nodeId));
 });
 
-test('archive card file-revise note distinguishes demo vs real overwrite', () => {
-  const panels = readFileSync(new URL('./AgentTurnPanels.jsx', import.meta.url), 'utf8');
-  assert.match(panels, /archive\.replaceNodeId/);
+test('suggest-create file-revise note avoids false overwrite', () => {
+  const panels = readFileSync(new URL('./agentWritePanels.jsx', import.meta.url), 'utf8');
   assert.match(panels, /未覆盖原文件（未实删文件）/);
-  assert.match(panels, /将覆盖原文件/);
+  assert.match(panels, /agent-suggest-create/);
+  assert.match(panels, /agent-suggest-revise/);
+  assert.match(panels, /agent-modify-result/);
+  assert.match(panels, /agent-conflict-card/);
 });
 
 test('library card title CSS avoids break-all for CJK names', () => {

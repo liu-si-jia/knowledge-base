@@ -11,7 +11,7 @@ import {
   loadAskSessions,
   ASK_SESSIONS_KEY,
 } from './askHistory.js';
-import { AGENT_DEMO_HISTORY_ID, AGENT_DEMO_HISTORY_TITLE } from './agentDemoHistory.js';
+import { AGENT_DEMO_HISTORY_ID, AGENT_DEMO_HISTORY_TITLE, AGENT_DEMO_REVISION, ensureAgentDemoSession } from './agentDemoHistory.js';
 
 const now = Date.UTC(2026, 10, 27, 2, 0, 0);
 
@@ -72,52 +72,40 @@ test('Agent 演示会话固定 id，近 7 天，覆盖关键交互卡', () => {
   const demo = items.find((item) => item.id === AGENT_DEMO_HISTORY_ID);
   assert.ok(demo);
   assert.equal(demo.title, AGENT_DEMO_HISTORY_TITLE);
+  assert.equal(demo.demoRevision, AGENT_DEMO_REVISION);
   assert.equal(now - demo.updatedAt <= 7 * 24 * 60 * 60 * 1000, true);
   assert.equal(demo.messages.length >= 12, true);
   assert.equal(demo.messages.every((message) => message.status === 'ready' && message.mode === 'agent' && message.agent?.animated === true), true);
-  assert.equal(demo.messages.some((message) => message.confirm), false);
+  assert.equal(demo.messages.every((message) => !message.confirm && !message.agent?.archive), true);
 
-  const byId = Object.fromEntries(demo.messages.map((message) => [message.id, message.agent]));
-  const ask = byId[`${AGENT_DEMO_HISTORY_ID}-m1`];
-  assert.match(ask.body, /写入哪个个人知识库/);
-  assert.deepEqual(ask.askTargetLibrary.options.map((item) => item.name), ['周宁的个人知识库', '原型评审资料']);
-  assert.equal(ask.archive, null);
+  const agents = demo.messages.map((message) => message.agent);
+  assert.ok(agents.some((agent) => agent.askTargetLibrary));
+  assert.ok(agents.some((agent) => agent.suggestCreate?.status === 'open'));
+  assert.ok(agents.some((agent) => agent.suggestCreate?.fileRevise));
+  assert.ok(agents.some((agent) => agent.suggestRevise));
+  assert.ok(agents.some((agent) => agent.modifyResult));
+  assert.ok(agents.some((agent) => agent.conflictCard));
+  assert.ok(agents.some((agent) => agent.preview?.destination));
+  assert.ok(agents.some((agent) => agent.opConfirm?.destination || agent.opConfirm?.toolId === 'delete-nodes'));
+  assert.ok(agents.some((agent) => agent.clarify));
+  assert.ok(agents.some((agent) => agent.splitHint));
+  assert.ok(agents.some((agent) => /暂不支持恢复/.test(agent.body || '')));
+  assert.ok(agents.some((agent) => agent.tools?.some((tool) => tool.summary === '已覆盖同一草稿')));
+  assert.ok(!agents.some((agent) => (agent.suggestCreate?.status === 'open') && (agent.suggestCreate?.dedup?.length)));
+});
 
-  const archive = byId[`${AGENT_DEMO_HISTORY_ID}-m2`].archive;
-  assert.equal(archive.status, 'pending');
-  assert.equal(archive.draftId, 'draft-agent-demo-archive');
-  assert.equal((archive.dedup || []).length, 3);
-
-  const file = byId[`${AGENT_DEMO_HISTORY_ID}-m3`].archive;
-  assert.equal(file.replaceNodeId || '', '');
-  assert.match(file.summary, /未覆盖原文件|未实删/);
-  assert.match(file.body, /新建|不会覆盖|未覆盖/);
-  assert.doesNotMatch(file.summary, /确认后覆盖原件|原文件不再保留/);
-
-  assert.equal(byId[`${AGENT_DEMO_HISTORY_ID}-m4`].opConfirm.toolId, 'delete-nodes');
-  assert.equal(byId[`${AGENT_DEMO_HISTORY_ID}-m4`].opConfirm.items.length, 1);
-  assert.equal(byId[`${AGENT_DEMO_HISTORY_ID}-m5`].opConfirm.items.length, 3);
-
-  assert.ok(byId[`${AGENT_DEMO_HISTORY_ID}-m6`].clarify?.candidates?.length);
-  assert.equal(byId[`${AGENT_DEMO_HISTORY_ID}-m6`].opConfirm, null);
-  assert.ok(byId[`${AGENT_DEMO_HISTORY_ID}-m7`].splitHint);
-  assert.equal(byId[`${AGENT_DEMO_HISTORY_ID}-m7`].opConfirm, null);
-
-  const protect = byId[`${AGENT_DEMO_HISTORY_ID}-m8`];
-  assert.equal(protect.brandNote, '未能完成操作');
-  assert.equal(protect.tools.some((tool) => tool.summary === '原型评审说明受保护'), true);
-  assert.equal(protect.opConfirm, null);
-
-  const rewrite = byId[`${AGENT_DEMO_HISTORY_ID}-m9`];
-  assert.equal(rewrite.archive.draftId, archive.draftId);
-  assert.equal(rewrite.archive.status, 'pending');
-  assert.equal(rewrite.tools.some((tool) => tool.summary === '已覆盖同一待审稿'), true);
-
-  assert.equal(byId[`${AGENT_DEMO_HISTORY_ID}-m10`].opConfirm.toolId, 'rename-node');
-  assert.ok(byId[`${AGENT_DEMO_HISTORY_ID}-m10`].opConfirm.rename?.to);
-  assert.match(byId[`${AGENT_DEMO_HISTORY_ID}-m11`].opConfirm.restoreTo, /周宁的个人知识库/);
-  assert.ok(byId[`${AGENT_DEMO_HISTORY_ID}-m12`].preview);
-  assert.equal(byId[`${AGENT_DEMO_HISTORY_ID}-m13`].archive.status, 'active');
+test('演示会话 demoRevision 低于 2 时强制整段替换', () => {
+  const stale = [{
+    id: AGENT_DEMO_HISTORY_ID,
+    title: AGENT_DEMO_HISTORY_TITLE,
+    demoRevision: 1,
+    updatedAt: now,
+    messages: [{ id: 'old', question: '旧待审', status: 'ready', agent: { archive: { status: 'pending', title: '旧', body: 'x' }, animated: true } }],
+  }];
+  const next = ensureAgentDemoSession(stale, now);
+  assert.equal(next[0].demoRevision, AGENT_DEMO_REVISION);
+  assert.equal(next[0].messages.every((message) => !message.agent?.archive), true);
+  assert.ok(next[0].messages.some((message) => message.agent?.suggestCreate));
 });
 
 test('已有 sessionStorage 缺少演示会话时会注入', () => {

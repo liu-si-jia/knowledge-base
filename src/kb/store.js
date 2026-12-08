@@ -2,6 +2,7 @@ import { migrateAccess, libraryRights, contentRights, librariesForView, CAPABILI
 import { libraryCategoryIds } from './libraryCategories.js';
 import { DATA_VERSION, initializePrototypeResources } from './prototypeData.js';
 import { ensureReviewMaterials } from './agentReviewSeed.js';
+import { ensureDemoFolderSeed } from './agentDest.js';
 import { REVIEW_LIBRARY_ID } from './agentToolCatalog.js';
 export const STORAGE_KEY = "kb-prototype-v3";
 const KEY=STORAGE_KEY;
@@ -93,7 +94,7 @@ export function seedState() {
       ],
     },
   };
-  return ensureReviewMaterials(base, base.meId);
+  return ensureDemoFolderSeed(ensureReviewMaterials(base, base.meId));
 }
 
 // Restored builds can encounter newer cached records without legacy member arrays.
@@ -117,7 +118,7 @@ export function normalizeState(state) {
     const defaults=librariesForView(normalized,normalized.meId).filter(s=>s.id!==REVIEW_LIBRARY_ID&&!s.prototypeReview).slice(0,4).map(s=>({spaceId:s.id,view:['personal','shared','plaza'].find(view=>librariesForView(normalized,normalized.meId,view).some(x=>x.id===s.id))}));
     normalized.pinsByUser={...normalized.pinsByUser,[normalized.meId]:defaults};
   }
-  return ensureReviewMaterials(normalized, normalized.meId || normalized.viewAs);
+  return ensureDemoFolderSeed(ensureReviewMaterials(normalized, normalized.meId || normalized.viewAs));
 }
 
 export function loadState() {

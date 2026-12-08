@@ -100,15 +100,6 @@ export function applyAgentAction(state, userId, payload) {
       ));
       return { state: { ...state, spaces }, message: '已更新知识库设置' };
     }
-    case 'delete-library': {
-      if (!payload.spaceId) throw Error('未找到要删除的知识库');
-      if (payload.spaceId === PERSONAL_ID || payload.spaceId === REVIEW_LIBRARY_ID) {
-        throw Error('演示中请勿删除主个人库或原型评审资料库');
-      }
-      assertPersonalSpace(state, payload.spaceId, userId);
-      const next = deleteLibrary(state, payload.spaceId, userId);
-      return { state: next, message: `已删除知识库「${payload.name || ''}」` };
-    }
     case 'rename-node': {
       const name = validateContentName(payload.name);
       const next = renameContent(state, payload.nodeId, name, userId);
@@ -195,24 +186,6 @@ export function applyAgentAction(state, userId, payload) {
       }
       return { state: next, message: names.length === 1 ? `已删除「${names[0]}」` : `已删除 ${names.length} 项` };
     }
-    case 'restore-nodes': {
-      const node = state.nodes.find((item) => item.id === payload.nodeId && item.deletedAt);
-      if (!node) throw Error('回收站中未找到该内容');
-      const next = restoreContent(state, payload.nodeId, userId);
-      const restored = next.nodes.find((item) => item.id === payload.nodeId);
-      const path = restored ? originalPosition(next, restored) : '';
-      return { state: next, message: `已恢复「${node.name}」`, restorePath: path };
-    }
-    case 'permanent-delete': {
-      const node = state.nodes.find((item) => item.id === payload.nodeId && item.deletedAt);
-      if (!node) throw Error('回收站中未找到该内容');
-      const ids = contentTree(state, node);
-      const next = {
-        ...state,
-        nodes: state.nodes.filter((item) => !ids.has(item.id)),
-      };
-      return { state: next, message: `已永久删除「${node.name}」` };
-    }
     case 'favorite': {
       const next = setFavorite(state, payload.nodeId, userId);
       return { state: next, message: '已更新收藏' };
@@ -221,63 +194,62 @@ export function applyAgentAction(state, userId, payload) {
       const next = toggleNodePin(state, userId, payload.nodeId);
       return { state: next, message: '已更新置顶' };
     }
+    case 'accept-suggest-create':
     case 'confirm-archive': {
-      const title = validateContentName(payload.title);
+      const title = validateContentName(payload.title || payload.name || '未命名文档');
       const body = String(payload.body || '');
-      const spaceId = payload.targetSpaceId || PERSONAL_ID;
+      const spaceId = payload.targetSpaceId || payload.spaceId || PERSONAL_ID;
       assertPersonalSpace(state, spaceId, userId);
       if (payload.replaceNodeId) {
         const nodes = state.nodes.map((node) => {
           if (node.id !== payload.replaceNodeId) return node;
-          return {
-            ...node,
-            name: title,
-            body,
-            format: 'doc',
-            type: 'doc',
-            fileName: undefined,
-            mime: undefined,
-            updatedAt: now(),
-          };
+          return { ...node, name: title, body, format: 'doc', type: 'doc', fileName: undefined, mime: undefined, updatedAt: now() };
         });
-        return { state: { ...state, nodes }, nodeId: payload.replaceNodeId, message: payload.fileRevise ? '已覆盖原文件并生效。' : `已将「${title}」写入「${state.spaces.find((s) => s.id === spaceId)?.name || ''}」，现在可以搜索到。` };
-      }
-      if (payload.fileRevise?.fileName) {
-        // Demo path without a concrete source node: create a structured draft as a new doc.
-        // Only say「已覆盖」when replaceNodeId actually updated an existing file/node (branch above).
-        const created = createContent(state, {
-          spaceId,
-          parentId: payload.parentId || '',
-          format: 'doc',
-          name: title,
-        }, userId);
-        const patched = {
-          ...created.state,
-          nodes: created.state.nodes.map((node) => (node.id === created.node.id ? { ...node, body } : node)),
-        };
-        const libraryName = state.spaces.find((s) => s.id === spaceId)?.name || '';
-        return {
-          state: patched,
-          nodeId: created.node.id,
-          message: `已将结构化文稿「${title}」写入「${libraryName}」，现在可以搜索到。本轮无原 PDF/PPT 样例，未覆盖原文件。`,
-        };
+        return { state: { ...state, nodes }, nodeId: payload.replaceNodeId, message: `已将「${title}」写入「${state.spaces.find((s) => s.id === spaceId)?.name || ''}」，现在可以搜索到。` };
       }
       const created = createContent(state, {
         spaceId,
         parentId: payload.parentId || '',
-        format: 'doc',
+        format: payload.format || 'doc',
         name: title,
       }, userId);
       const patched = {
         ...created.state,
         nodes: created.state.nodes.map((node) => (node.id === created.node.id ? { ...node, body } : node)),
       };
+      const libraryName = state.spaces.find((s) => s.id === spaceId)?.name || '';
+      const note = payload.fileRevise?.fileName
+        ? `本轮无原 PDF/PPT 样例，未覆盖原文件。`
+        : '';
       return {
         state: patched,
         nodeId: created.node.id,
-        message: `已将「${title}」写入「${state.spaces.find((s) => s.id === spaceId)?.name || ''}」，现在可以搜索到。`,
+        message: `已将「${title}」写入「${libraryName}」，现在可以搜索到。${note ? ` ${note}` : ''}`.trim(),
       };
     }
+    case 'accept-suggest-revise': {
+      const node = state.nodes.find((item) => item.id === payload.nodeId && !item.deletedAt);
+      if (!node) throw Error('要修订的内容已不存在');
+      assertPersonalSpace(state, node.spaceId, userId);
+      const body = String(payload.body || '');
+      const name = payload.name ? validateContentName(payload.name) : node.name;
+      const nodes = state.nodes.map((item) => (
+        item.id === node.id ? { ...item, name, body, updatedAt: now() } : item
+      ));
+      return { state: { ...state, nodes }, nodeId: node.id, message: `已接受修订，「${name}」已覆盖生效，现在可以搜索到。` };
+    }
+    case 'apply-modify-result': {
+      const node = state.nodes.find((item) => item.id === payload.nodeId && !item.deletedAt);
+      if (!node) throw Error('要修改的内容已不存在');
+      assertPersonalSpace(state, node.spaceId, userId);
+      const body = String(payload.body || '');
+      const name = payload.name ? validateContentName(payload.name) : node.name;
+      const nodes = state.nodes.map((item) => (
+        item.id === node.id ? { ...item, name, body, updatedAt: now() } : item
+      ));
+      return { state: { ...state, nodes }, nodeId: node.id, message: `已按你的指定修改「${name}」，现在可以搜索到。` };
+    }
+
     default:
       throw Error(`不支持的操作：${payload.type}`);
   }

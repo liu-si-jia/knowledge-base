@@ -24,11 +24,12 @@ import {
 } from './askAiFollowups.js';
 import {
   agentDelay, applyAgentAction, finalizeAgentMessage, markToolFinished, markToolsRunning,
-  planAndBuildTurn, rewriteArchiveDraft,
+  planAndBuildTurn, rewriteSuggestRevise, rewriteArchiveDraft,
 } from './agentTurnRuntime.js';
 import {
-  AgentArchiveConfirm, AgentClarify, AgentDedupPanel, AgentDocSegments, AgentListResult,
-  AgentOpConfirm, AgentPreviewBlock, AgentSearchResult, AgentToolRail,
+  AgentClarify, AgentConflictCard, AgentDedupPanel, AgentDocSegments, AgentListResult,
+  AgentModifyResult, AgentOpConfirm, AgentPreviewBlock, AgentSearchResult,
+  AgentSuggestCreate, AgentSuggestRevise, AgentToolRail,
 } from './AgentTurnPanels.jsx';
 import AskHistoryPanel from './AskHistoryPanel.jsx';
 import AskKnowledgePicker from './AskKnowledgePicker.jsx';
@@ -530,15 +531,15 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
                 onAgentRewrite={(feedback) => {
                   patchMessage(item.id, (current) => {
                     const tools = [...(current.agent?.tools || [])];
-                    tools.push({ id: 'rewrite-draft', name: '退回重写', summary: '正在退回重写…', status: 'running', elapsed: '' });
+                    tools.push({ id: 'rewrite-draft', name: '退回重写', summary: '正在重新生成…', status: 'running', elapsed: '' });
                     return { ...current, agent: { ...current.agent, busy: true, tools, brandNote: '正在执行库内操作' } };
                   });
                   window.setTimeout(() => {
                     patchMessage(item.id, (current) => {
-                      const rewritten = rewriteArchiveDraft(current.agent?.archive, feedback);
+                      const rewritten = rewriteSuggestRevise(current.agent?.suggestRevise || current.agent?.archive, feedback);
                       const tools = (current.agent?.tools || []).map((tool) => (
                         tool.id === 'rewrite-draft' && tool.status === 'running'
-                          ? { ...tool, status: 'success', summary: '已覆盖同一待审稿', elapsed: '1.0s' }
+                          ? { ...tool, status: 'success', summary: '已覆盖同一草稿', elapsed: '1.0s' }
                           : tool
                       ));
                       return {
@@ -546,12 +547,13 @@ export default function AskPage({ state, userId, onOpen, mockAnswer, answerAllow
                         agent: {
                           ...current.agent,
                           busy: false,
-                          archive: rewritten,
+                          suggestRevise: rewritten,
+                          archive: null,
                           tools,
                           brandNote: '等待你确认',
-                          body: '已按你的意见重写，请再次确认。',
+                          body: '已按你的意见重新生成，请再次确认。',
                         },
-                        answer: { ...(current.answer || {}), text: '已按你的意见重写，请再次确认。', note: '等待你确认' },
+                        answer: { ...(current.answer || {}), text: '已按你的意见重新生成，请再次确认。', note: '等待你确认' },
                       };
                     });
                   }, agentDelay(800, 1400));
@@ -724,7 +726,7 @@ function ThreadTurn({ item, state, userId, onOpen, answerAllowed, copied, onCopy
             ) : null}
             {agent?.listResult ? <AgentListResult items={agent.listResult} /> : null}
             {agent?.searchResult ? <AgentSearchResult items={agent.searchResult} onOpen={onOpen} /> : null}
-            {agent?.dedup && !agent?.archive ? <AgentDedupPanel items={agent.dedup} onOpen={onOpen} /> : null}
+            {agent?.dedup && !agent?.archive && !agent?.suggestCreate && !agent?.suggestRevise && !agent?.conflictCard ? <AgentDedupPanel items={agent.dedup} onOpen={onOpen} /> : null}
             {agent?.splitHint ? <div className="agent-split-hint">{agent.splitHint.message}</div> : null}
             {agent?.askTargetLibrary ? (
               <div className="agent-ask-library">
@@ -734,28 +736,23 @@ function ThreadTurn({ item, state, userId, onOpen, answerAllowed, copied, onCopy
                     type="button"
                     key={option.id}
                     onClick={() => {
-                      const nextArchive = {
-                        draftId: `draft-${Date.now()}`,
-                        status: 'pending',
+                      const nextCreate = {
+                        status: 'open',
+                        draftId: `draft-create-${Date.now()}`,
                         title: '对话沉淀说明',
-                        summary: `将写入「${option.name}」。确认后可搜索。`,
-                        body: '根据对话整理的要点。',
+                        typeLabel: '文档',
+                        body: '根据对话整理的要点。\n\n一、背景\n二、结论',
                         expanded: false,
-                        source: { label: '当前对话', excerpt: item.question },
-                        dedup: agent.dedup || [],
-                        targetSpaceId: option.id,
-                        targetPath: `${option.name} / 全部`,
+                        destination: { spaceId: option.id, parentId: '', pathLabel: `${option.name} / 全部` },
                         fileRevise: null,
-                        rejectConfirm: false,
-                        feedbackOpen: false,
-                        feedback: '',
                       };
                       patchAgent({
                         askTargetLibrary: null,
-                        archive: nextArchive,
+                        suggestCreate: nextCreate,
+                        archive: null,
                         brandNote: '等待你确认',
-                        body: '已选择目标个人库，请确认写入。',
-                        tools: (agent.tools || []).map((tool) => (tool.id === 'propose-write' ? { ...tool, status: 'needs-confirm', summary: '待审草稿已建立' } : tool)),
+                        body: '已选择目标个人库，请确认是否接受建议新增。',
+                        tools: (agent.tools || []).map((tool) => (tool.id === 'propose-write' ? { ...tool, status: 'needs-confirm', summary: '建议新增待确认' } : tool)),
                       });
                     }}
                   >
@@ -790,16 +787,28 @@ function ThreadTurn({ item, state, userId, onOpen, answerAllowed, copied, onCopy
               <AgentPreviewBlock
                 preview={agent.preview}
                 busy={!!agent.busy}
+                state={state}
+                userId={userId}
+                onDestinationChange={(destination) => patchAgent({
+                  preview: {
+                    ...agent.preview,
+                    destination,
+                    payload: { ...(agent.preview.payload || {}), spaceId: destination.spaceId, parentId: destination.parentId || '' },
+                  },
+                })}
                 onCancel={() => patchAgent({
                   preview: { ...agent.preview, status: 'cancelled' },
                   body: '已取消创建。',
                   brandNote: '未写入',
                 })}
-                onConfirm={() => onAgentApply(agent.preview.payload, (current) => ({
+                onConfirm={() => onAgentApply({
+                  ...(agent.preview.payload || {}),
+                  spaceId: agent.preview.destination?.spaceId || agent.preview.payload?.spaceId,
+                  parentId: agent.preview.destination?.parentId || agent.preview.payload?.parentId || '',
+                }, (current) => ({
                   ...current,
                   preview: { ...current.preview, status: 'done' },
                   brandNote: '已写入个人知识库',
-                  body: current.body,
                 }))}
               />
             ) : null}
@@ -807,6 +816,15 @@ function ThreadTurn({ item, state, userId, onOpen, answerAllowed, copied, onCopy
               <AgentOpConfirm
                 card={agent.opConfirm}
                 busy={!!agent.busy}
+                state={state}
+                userId={userId}
+                onDestinationChange={(destination) => patchAgent({
+                  opConfirm: {
+                    ...agent.opConfirm,
+                    destination,
+                    payload: { ...(agent.opConfirm.payload || {}), spaceId: destination.spaceId, parentId: destination.parentId || '' },
+                  },
+                })}
                 onCancel={() => patchAgent({
                   opConfirm: { ...agent.opConfirm, status: 'cancelled' },
                   body: '已取消操作。',
@@ -821,42 +839,97 @@ function ThreadTurn({ item, state, userId, onOpen, answerAllowed, copied, onCopy
                 }))}
               />
             ) : null}
-            {agent?.archive ? (
-              <AgentArchiveConfirm
-                archive={agent.archive}
+            {agent?.suggestCreate ? (
+              <AgentSuggestCreate
+                card={agent.suggestCreate}
+                state={state}
+                userId={userId}
                 busy={!!agent.busy}
-                onOpen={onOpen}
-                onChange={(partial) => patchAgent({ archive: { ...agent.archive, ...partial } })}
-                onExpand={() => patchAgent({ archive: { ...agent.archive, expanded: !agent.archive.expanded } })}
-                onReject={() => patchAgent({ archive: { ...agent.archive, rejectConfirm: true, feedbackOpen: false } })}
-                onRejectConfirm={() => patchAgent({
-                  archive: { ...agent.archive, status: 'rejected', rejectConfirm: false, feedbackOpen: false },
+                onChange={(partial) => patchAgent({ suggestCreate: { ...agent.suggestCreate, ...partial } })}
+                onReject={() => patchAgent({
+                  suggestCreate: { ...agent.suggestCreate, status: 'rejected' },
                   brandNote: '未写入',
-                  body: '你已拒绝写入。',
+                  body: '你已拒绝建议新增。',
                 })}
-                onReworkOpen={() => patchAgent({ archive: { ...agent.archive, feedbackOpen: true, rejectConfirm: false } })}
-                onReworkCancel={() => patchAgent({ archive: { ...agent.archive, feedbackOpen: false, feedback: '' } })}
-                onReworkSubmit={() => onAgentRewrite(agent.archive.feedback)}
-                onConfirm={() => onAgentApply({
-                  type: 'confirm-archive',
-                  title: agent.archive.title,
-                  body: agent.archive.body,
-                  targetSpaceId: agent.archive.targetSpaceId,
-                  replaceNodeId: agent.archive.replaceNodeId,
-                  fileRevise: agent.archive.fileRevise,
+                onAccept={() => onAgentApply({
+                  type: 'accept-suggest-create',
+                  title: agent.suggestCreate.title,
+                  body: agent.suggestCreate.body,
+                  targetSpaceId: agent.suggestCreate.destination?.spaceId,
+                  parentId: agent.suggestCreate.destination?.parentId || '',
+                  fileRevise: agent.suggestCreate.fileRevise,
                 }, (current, result) => ({
                   ...current,
-                  archive: {
-                    ...current.archive,
-                    status: 'active',
-                    nodeId: result.nodeId,
-                    feedbackOpen: false,
-                    rejectConfirm: false,
-                  },
+                  suggestCreate: { ...current.suggestCreate, status: 'accepted', nodeId: result.nodeId },
                   brandNote: '已写入个人知识库',
                   body: result.message,
                   success: { text: result.message, nodeId: result.nodeId },
                 }))}
+              />
+            ) : null}
+            {agent?.suggestRevise ? (
+              <AgentSuggestRevise
+                card={agent.suggestRevise}
+                busy={!!agent.busy}
+                onChange={(partial) => patchAgent({ suggestRevise: { ...agent.suggestRevise, ...partial } })}
+                onReject={() => patchAgent({
+                  suggestRevise: { ...agent.suggestRevise, status: 'rejected', feedbackOpen: false },
+                  brandNote: '未写入',
+                  body: '你已拒绝建议修订，原文不变。',
+                })}
+                onRegenerate={(feedback) => onAgentRewrite(feedback)}
+                onAccept={() => onAgentApply({
+                  type: 'accept-suggest-revise',
+                  nodeId: agent.suggestRevise.nodeId,
+                  body: agent.suggestRevise.body,
+                  name: agent.suggestRevise.name,
+                }, (current, result) => ({
+                  ...current,
+                  suggestRevise: { ...current.suggestRevise, status: 'accepted' },
+                  brandNote: '已写入个人知识库',
+                  body: result.message,
+                  success: { text: result.message, nodeId: result.nodeId },
+                }))}
+              />
+            ) : null}
+            {agent?.modifyResult ? (
+              <AgentModifyResult card={agent.modifyResult} onOpen={onOpen} />
+            ) : null}
+            {agent?.conflictCard ? (
+              <AgentConflictCard
+                card={agent.conflictCard}
+                onDelete={(item) => patchAgent({
+                  conflictCard: { ...agent.conflictCard, status: 'handled' },
+                  body: `请确认是否删除「${item.name}」。`,
+                  brandNote: '等待你确认',
+                  opConfirm: {
+                    toolId: 'delete-nodes',
+                    danger: true,
+                    dangerText: '删除后将移入回收站，可在回收站恢复。',
+                    title: `删除「${item.name}」？`,
+                    items: [{ id: item.id, name: item.name }],
+                    primaryLabel: '删除',
+                    payload: { type: 'delete-nodes', nodeIds: [item.id] },
+                  },
+                  tools: [{ id: 'delete-nodes', name: '删除', summary: '待你确认', status: 'needs-confirm', elapsed: '0.5s' }],
+                })}
+                onRevise={(item) => patchAgent({
+                  conflictCard: { ...agent.conflictCard, status: 'handled' },
+                  brandNote: '等待你确认',
+                  body: `已针对「${item.name}」生成修订建议。`,
+                  suggestRevise: {
+                    status: 'open',
+                    draftId: `draft-revise-${item.id}`,
+                    nodeId: item.id,
+                    name: item.name,
+                    changeNote: '根据冲突检测建议修订口径，消除矛盾或重复。',
+                    body: '修订后的正文示例：结论前置，口径与组织库规则对齐。',
+                    expanded: false,
+                    feedbackOpen: false,
+                    feedback: '',
+                  },
+                  tools: [{ id: 'propose-write', name: '提议写入', summary: '建议修订待确认', status: 'needs-confirm', elapsed: '0.5s' }],
+                })}
               />
             ) : null}
             {agent?.success?.text ? (

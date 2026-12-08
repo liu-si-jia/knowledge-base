@@ -109,3 +109,44 @@
 .agent-doc-more button{border:0;background:transparent;color:#2c70dc;font-size:13px;cursor:pointer;padding:0}
 
 .answer-brand small.agent-brand-note{color:#9297a0}
+
+/* Destination tree */
+.agent-dest-tree{margin:8px 0 4px}
+.agent-dest-label{display:block;font-size:12px;color:#9297a0;margin:0 0 6px}
+.agent-dest-summary{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:36px;padding:0 12px;border:1px solid #e6e8ed;border-radius:10px;background:#fff;font-size:13px;color:#26282d;cursor:pointer;text-align:left}
+.agent-dest-summary:hover{border-color:#c5d7fb;background:#edf4ff}
+.agent-dest-panel{margin-top:6px;max-height:220px;overflow:auto;border:1px solid #e6e8ed;border-radius:8px;background:#fff;padding:6px 0}
+.agent-dest-filter{display:block;width:calc(100% - 16px);margin:4px 8px 8px;height:32px;border:1px solid #d6dbe2;border-radius:8px;padding:0 10px;font-size:13px;box-sizing:border-box}
+.agent-dest-row{display:flex;align-items:center;gap:2px;min-height:32px}
+.agent-dest-row.is-selected{background:#edf4ff}
+.agent-dest-row.is-disabled{opacity:.55}
+.agent-dest-caret{width:24px;height:28px;border:0;background:transparent;display:grid;place-items:center;cursor:pointer;color:#5c6169}
+.agent-dest-pick{flex:1;min-width:0;display:flex;align-items:center;gap:8px;height:28px;border:0;background:transparent;padding:0 8px 0 0;cursor:pointer;font-size:13px;color:#26282d;text-align:left}
+.agent-dest-pick span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.agent-dest-pick em{margin-left:auto;font-style:normal;font-size:11px;color:#9297a0}
+.agent-dest-current,.agent-dest-empty,.agent-dest-hint{margin:6px 12px;font-size:12px;color:#5c6169}
+.agent-dest-tree.is-disabled{opacity:.64;pointer-events:none}
+
+/* Write cards A/B/C/D */
+.agent-suggest-create,.agent-suggest-revise,.agent-modify-result,.agent-conflict-card{
+  margin:12px 0;padding:0;background:#f7f8fa;border:1px solid #e6e8ed;border-radius:12px;overflow:hidden;
+}
+.agent-write-head{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid #e6e8ed}
+.agent-write-head strong{font-size:14px;font-weight:600;color:#28292d}
+.agent-type-tag{margin-left:auto;font-style:normal;font-size:11px;font-weight:500;padding:2px 8px;border-radius:999px;background:#eef1f5;color:#5c6169}
+.agent-type-tag.is-suggest{background:#edf4ff;color:#1d5bd6}
+.agent-type-tag.is-warn{background:#fff6e8;color:#c47a1a}
+.agent-suggest-create .agent-field-row,.agent-suggest-revise .agent-revise-note,.agent-modify-result .agent-revise-note{padding:0 12px}
+.agent-suggest-create .agent-dest-tree,.agent-suggest-create .agent-file-revise-note,.agent-suggest-create .agent-archive-toggle,.agent-suggest-revise .agent-archive-toggle,.agent-modify-result .agent-archive-toggle{margin-left:12px;margin-right:12px;width:auto}
+.agent-suggest-create .agent-archive-body,.agent-suggest-revise .agent-archive-body{margin:0 12px 8px;width:calc(100% - 24px);box-sizing:border-box}
+.agent-revise-target{display:flex;align-items:center;gap:8px;margin:10px 12px;font-size:13px;color:#26282d}
+.agent-revise-note span{display:block;font-size:12px;color:#9297a0;margin-bottom:4px}
+.agent-revise-note p{margin:0 0 8px;font-size:13px;color:#34373d;line-height:1.6}
+.agent-modify-body{margin:0 12px 8px;padding:10px 12px;background:#fff;border:1px solid #e6e8ed;border-radius:8px;white-space:pre-wrap;font:13px/1.6 system-ui;color:#34373d}
+.agent-conflict-group{padding:8px 12px 4px}
+.agent-conflict-group h4{margin:0 0 8px;font-size:12px;color:#5c6169;font-weight:600}
+.agent-conflict-item{display:flex;gap:12px;align-items:flex-start;padding:10px;margin:0 0 8px;background:#fff;border:1px solid #e6e8ed;border-radius:10px}
+.agent-conflict-item strong{display:flex;align-items:center;gap:4px;font-size:13px;color:#26282d}
+.agent-conflict-item p,.agent-conflict-item ul{margin:4px 0 0;padding:0 0 0 16px;font-size:12px;color:#5c6169;line-height:1.5}
+.agent-conflict-actions{display:flex;flex-direction:column;gap:6px;margin-left:auto}
+.agent-btn-ghost-warn{color:#c47a1a;border-color:#f0d2a8;background:#fffaf2}
