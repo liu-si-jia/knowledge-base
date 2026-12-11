@@ -99,3 +99,10 @@
 .knowledge-product-dialog.access-dialog .library-metadata-overview .library-description-control>textarea{display:block;position:absolute;inset:0;height:100%;width:100%;min-height:0;max-height:none;padding:12px 14px 31px;border:0;border-radius:0;outline:none;box-shadow:none;resize:none;font:400 13px/1.8 system-ui;background:transparent;color:#414d5e}
 .knowledge-product-dialog .library-details-fields .library-field-count{position:absolute;right:12px;bottom:8px;display:block;margin:0;font-size:10px;line-height:1.4;white-space:nowrap;pointer-events:none;color:#9ba6b5;font-variant-numeric:tabular-nums}
 .knowledge-product-dialog .library-name-control>.library-field-count{top:50%;bottom:auto;transform:translateY(-50%)}
+
+.library-category-empty{color:#8d9bae;font-size:12px;line-height:32px}
+.library-category-create{display:flex;gap:8px;align-items:center;margin-top:12px;min-width:0}
+.library-category-create>input{flex:1 1 auto;min-width:0;height:32px;padding:0 10px;border:1px solid #e0e6ef;border-radius:6px;background:#fff;color:#475871;font-size:12px}
+.library-category-create>button{flex:0 0 auto;height:32px;padding:0 12px;border:1px solid #c5d6f5;border-radius:6px;background:#f2f6ff;color:#397bea;font-size:12px;cursor:pointer}
+.library-category-create>button:disabled{opacity:.45;cursor:not-allowed}
+.library-category-create-error{margin:8px 0 0;color:#d14343;font-size:12px;line-height:1.5}

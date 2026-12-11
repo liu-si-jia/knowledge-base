@@ -3,7 +3,7 @@ import { responsibleId } from './ownership.js';
 import { accessFingerprint, effectiveAccess, spaceAccess, saveEntityAccess, validateAccess, contentRights, libraryRights, permissionLayers, displayedResponsibles, libraryLocalAccess, libraryType, permissionModeFor } from './access.js';
 import { accessFromSubjects, toSubjectAccess, subjectKey } from './permissions.js';
 import { prepareAddedCollaborators, rejectNonElevatingInherited } from './collaboratorRules.js';
-import { assertLibraryCategoryIds, libraryCategoryIds } from './libraryCategories.js';
+import { assertLibraryCategoryIds, libraryCategoryIds, libraryTagScope, materializeLibraryTagIds } from './libraryCategories.js';
 
 export function permissionTarget(state,id,entity,userId){
   const item=state[entity==='space'?'spaces':'nodes'].find(n=>n.id===id),rights=entity==='space'?libraryRights(state,item,userId):contentRights(state,item,userId);
@@ -37,10 +37,18 @@ export function savePermissionDetails(state,{id,entity='node',access,inherit,exp
     if(expectedAppearance&&JSON.stringify([target.item.icon||null,target.item.cover||null])!==expectedAppearance)throw Error('知识库图标或封面已在其他页面变化，请重新打开');
     const title=name.trim();if(!title||title.length>40)throw Error('请输入 1–40 个字符的知识库名称');if(description.length>300)throw Error('简介不能超过 300 个字符');
     if(state.spaces.some(s=>s.id!==id&&!s.deletedAt&&responsibleId(s)===responsibleId(target.item)&&s.name.trim().toLocaleLowerCase()===title.toLocaleLowerCase()))throw Error('已有同名知识库，请换一个名称');
-    const nextCategories=categoryIds===undefined?libraryCategoryIds(target.item):assertLibraryCategoryIds(categoryIds);
-    if(expectedCategories!==undefined&&JSON.stringify(libraryCategoryIds(target.item))!==expectedCategories)throw Error('知识库分类已在其他页面变化，请重新打开');
-    const next=saveEntityAccess(state,{id,entity,access,inherit,expected},userId);
-    return recordSharingChange(state,{...next,spaces:next.spaces.map(s=>s.id===id?{...s,name:title,description:description.trim(),categoryIds:nextCategories,...(icon?{icon}:{}),...(cover?{cover}:{})}:s)},id,entity,userId);
+    const scope=libraryTagScope(target.item);
+    const tagUserId=scope==='personal'?responsibleId(target.item):userId;
+    let working=state;
+    let nextCategories=libraryCategoryIds(target.item,state);
+    if(categoryIds!==undefined){
+      const materialized=materializeLibraryTagIds(state,scope,tagUserId,categoryIds);
+      working=materialized.state;
+      nextCategories=assertLibraryCategoryIds(materialized.categoryIds,working,scope,tagUserId);
+    }
+    if(expectedCategories!==undefined&&JSON.stringify(libraryCategoryIds(target.item,state))!==expectedCategories)throw Error('知识库标签已在其他页面变化，请重新打开');
+    const next=saveEntityAccess(working,{id,entity,access,inherit,expected},userId);
+    return recordSharingChange(next,{...next,libraryTags:working.libraryTags,spaces:next.spaces.map(s=>s.id===id?{...s,name:title,description:description.trim(),categoryIds:nextCategories,...(icon?{icon}:{}),...(cover?{cover}:{})}:s)},id,entity,userId);
   }
   return recordSharingChange(state,saveEntityAccess(state,{id,entity,access,inherit,expected,localAccess,permissionMode,convertedBy},userId),id,entity,userId);
 }

@@ -156,7 +156,8 @@ test.describe('回收站搜索、所有者改名与权限列表', { timeout: 180
     assert.equal(dialog.textContent.includes('知识库类型：'), false);
     assert.equal(dialog.textContent.includes('历史创建人'), false);
     assert.ok(dialog.querySelector('.library-category-options'));
-    assert.equal([...dialog.querySelectorAll('.library-category-options input')].length, 3);
+    assert.equal([...dialog.querySelectorAll('.library-category-options input')].length, 2);
+    assert.ok(dialog.querySelector('[aria-label="新建标签"]'));
     const ownerRow = dialog.querySelector('.grant-list .grant-row.is-owner');
     assert.ok(ownerRow);
     assert.equal(dialog.querySelector('.grant-responsibility'), null);
