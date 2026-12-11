@@ -191,8 +191,9 @@ const typeIn = async (api, input, value) => {
 };
 const optionNames = dialog => [...dialog.querySelectorAll('.library-category-options span')].map(item => item.textContent);
 const createTag = async (api, dialog, name) => {
-  await typeIn(api, dialog.querySelector('[aria-label="新建标签"]'), name);
-  await click(api, [...dialog.querySelectorAll('button')].find(button => button.textContent === '新建标签'));
+  if (!dialog.querySelector('[aria-label="新标签名称"]')) await click(api, dialog.querySelector('button[aria-label="新建标签"]'));
+  await typeIn(api, dialog.querySelector('[aria-label="新标签名称"]'), name);
+  await api.act(async () => { dialog.querySelector('[aria-label="新标签名称"]').dispatchEvent(new api.dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
 };
 
 test.describe('知识库标签界面', { timeout: 180000 }, () => {
@@ -282,7 +283,11 @@ test.describe('知识库标签界面', { timeout: 180000 }, () => {
     const dialog = document.querySelector('[aria-label="知识库设置"]');
     assert.deepEqual(optionNames(dialog), ['制度规范', '项目资料']);
     assert.equal(dialog.textContent.includes('标签'), true);
-    assert.equal(dialog.querySelector('[aria-label="新建标签"]')?.tagName, 'INPUT');
+    assert.equal(dialog.querySelector('[aria-label="新建标签"]')?.tagName, 'BUTTON');
+    assert.equal(dialog.querySelector('[aria-label="新建标签"]').textContent, '+');
+    assert.equal(dialog.querySelector('.library-category-create'), null);
+    assert.equal(dialog.querySelector('[aria-label="新标签名称"]'), null);
+    assert.equal(/共用池|仅自己可见可用/.test(dialog.textContent), false);
     assert.equal([...dialog.querySelectorAll('.library-category-options input')].map(input => input.checked).join(','), 'false,true');
     await createTag(api, dialog, '共享专属标签');
     assert.ok(optionNames(dialog).includes('共享专属标签'));
