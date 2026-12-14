@@ -1,5 +1,6 @@
 import { migrateAccess, libraryRights, contentRights, librariesForView, CAPABILITIES } from './access.js';
 import { migrateLibraryTagState, SEED_LIBRARY_TAGS } from './libraryCategories.js';
+import { normalizeLibraryCover, libraryAiVectorized } from './libraryCovers.js';
 import { DATA_VERSION, initializePrototypeResources } from './prototypeData.js';
 import { ensureReviewMaterials } from './agentReviewSeed.js';
 import { ensureDemoFolderSeed } from './agentDest.js';
@@ -124,7 +125,7 @@ export function normalizeState(state) {
     departments: list(state.departments),
     tags: list(state.tags),
     libraryTags: state.libraryTags ?? defaults.libraryTags ?? SEED_LIBRARY_TAGS,
-    spaces: list(state.spaces).filter(Boolean).map(space => ({ ...space, kind:space.kind||'shared', members: list(space.members), ...(Object.prototype.hasOwnProperty.call(space, 'categoryIds') ? { categoryIds: list(space.categoryIds) } : {}) })),
+    spaces: list(state.spaces).filter(Boolean).map(space => ({ ...space, kind:space.kind||'shared', members: list(space.members), cover: normalizeLibraryCover(space.cover), aiVectorized: libraryAiVectorized(space), ...(Object.prototype.hasOwnProperty.call(space, 'categoryIds') ? { categoryIds: list(space.categoryIds) } : {}) })),
     nodes: list(state.nodes).filter(Boolean).map(node => ({ ...node, createdAt:node.createdAt||node.updatedAt||new Date().toISOString(), members: list(node.members) })),
     recents: list(state.recents),
   }));

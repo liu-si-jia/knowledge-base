@@ -42,3 +42,19 @@ function coverImage(light,accent,art){
 }
 export const LIBRARY_COVERS=definitions.map(([key,label,category,color,accent,art])=>({key,label,category,color,backgroundImage:coverImage(color,accent,art)}));
 export function coverPreset(value){return LIBRARY_COVERS.find(c=>c.key===value?.key)||LIBRARY_COVERS[0];}
+
+export const DEFAULT_LIBRARY_COVER = { kind: 'preset', key: 'mist' };
+
+export function normalizeLibraryCover(cover) {
+  if (cover?.kind === 'image') return { ...DEFAULT_LIBRARY_COVER };
+  if (cover?.kind === 'preset' && cover.key) return { kind: 'preset', key: cover.key };
+  return cover || { kind: 'preset', key: 'original' };
+}
+
+export function libraryAiVectorized(spaceOrFlag) {
+  if (typeof spaceOrFlag === 'boolean') return spaceOrFlag;
+  if (spaceOrFlag && typeof spaceOrFlag === 'object' && Object.prototype.hasOwnProperty.call(spaceOrFlag, 'aiVectorized')) {
+    return spaceOrFlag.aiVectorized !== false;
+  }
+  return true;
+}

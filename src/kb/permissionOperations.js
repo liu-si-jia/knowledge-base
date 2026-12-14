@@ -30,7 +30,7 @@ export function addCollaborators(state,{id,entity='node',subjects,expected},user
   const combined=accessFromSubjects(state,[...direct.subjects,...elevated]);
   return recordSharingChange(state,saveEntityAccess(state,{id,entity,access:combined,...(entity==='node'?{localAccess:combined,permissionMode:'custom'}:{}),expected},userId),id,entity,userId);
 }
-export function savePermissionDetails(state,{id,entity='node',access,inherit,expected,name,description,expectedMetadata,localAccess,permissionMode,convertedBy,icon,cover,expectedAppearance,categoryIds,expectedCategories},userId){
+export function savePermissionDetails(state,{id,entity='node',access,inherit,expected,name,description,expectedMetadata,localAccess,permissionMode,convertedBy,icon,cover,expectedAppearance,categoryIds,expectedCategories,aiVectorized},userId){
   const target=permissionTarget(state,id,entity,userId);
   if(entity==='space'&&name!==undefined){
     if(expectedMetadata&&JSON.stringify([target.item.name,target.item.description||''])!==expectedMetadata)throw Error('知识库信息已在其他页面变化，请重新打开');
@@ -48,7 +48,7 @@ export function savePermissionDetails(state,{id,entity='node',access,inherit,exp
     }
     if(expectedCategories!==undefined&&JSON.stringify(libraryCategoryIds(target.item,state))!==expectedCategories)throw Error('知识库标签已在其他页面变化，请重新打开');
     const next=saveEntityAccess(working,{id,entity,access,inherit,expected},userId);
-    return recordSharingChange(next,{...next,libraryTags:working.libraryTags,spaces:next.spaces.map(s=>s.id===id?{...s,name:title,description:description.trim(),categoryIds:nextCategories,...(icon?{icon}:{}),...(cover?{cover}:{})}:s)},id,entity,userId);
+    return recordSharingChange(next,{...next,libraryTags:working.libraryTags,spaces:next.spaces.map(s=>s.id===id?{...s,name:title,description:description.trim(),categoryIds:nextCategories,aiVectorized:aiVectorized!==false,...(icon?{icon}:{}),...(cover?{cover}:{})}:s)},id,entity,userId);
   }
   return recordSharingChange(state,saveEntityAccess(state,{id,entity,access,inherit,expected,localAccess,permissionMode,convertedBy},userId),id,entity,userId);
 }

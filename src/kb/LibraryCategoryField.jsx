@@ -5,9 +5,13 @@ export default function LibraryCategoryField({ options = [], value = [], onChang
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
+  const [sessionTags, setSessionTags] = useState([]);
   const inputRef = useRef(null);
   const selected = new Set(value || []);
   const optionMap = new Map(options.map(item => [item.id, item]));
+  for (const tag of sessionTags) {
+    if (!optionMap.has(tag.id)) optionMap.set(tag.id, tag);
+  }
   for (const id of value || []) {
     if (isPendingLibraryTagId(id) && !optionMap.has(id)) {
       optionMap.set(id, { id, name: pendingLibraryTagName(id) });
@@ -32,6 +36,7 @@ export default function LibraryCategoryField({ options = [], value = [], onChang
       return;
     }
     const pendingId = pendingLibraryTagId(name);
+    setSessionTags(tags => tags.some(tag => tag.id === pendingId) ? tags : [...tags, { id: pendingId, name }]);
     if (!selected.has(pendingId)) onChange([...value, pendingId]);
     close();
   };

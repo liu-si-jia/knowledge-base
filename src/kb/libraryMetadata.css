@@ -107,3 +107,14 @@
 .library-tag-inline-create>input{width:150px;height:32px;padding:0 10px;border:1px solid #9cbcf0;border-radius:6px;background:#fff;color:#475871;font-size:12px}
 .knowledge-product-dialog .library-tag-inline-create>button{flex:0 0 auto;white-space:nowrap;height:32px;margin:0;padding:0 10px;border:1px solid #c5d6f5;border-radius:6px;background:#f2f6ff;color:#397bea;font-size:12px;cursor:pointer}
 .library-category-create-error{margin:8px 0 0;color:#d14343;font-size:12px;line-height:1.5}
+
+
+.library-name-control > .library-ai-vectorize{display:inline-flex;align-items:center;gap:4px;flex-shrink:0;margin-right:52px;color:#8a96a8;font-size:11px;line-height:1;cursor:pointer;user-select:none}
+.library-name-control > .library-ai-vectorize > input{width:28px;height:16px;margin:0;accent-color:#7a8aa0;cursor:pointer}
+.library-name-control > .library-ai-vectorize > span{white-space:nowrap;font-weight:400}
+.library-ai-vectorize-note{margin:6px 0 0;color:#8a96a8;font-size:11px;line-height:1.5}
+.knowledge-product-dialog.access-dialog .library-metadata-overview .library-name-control>input{padding-right:150px}
+/* 修复：名称字数改为名称框内正常流，放在开关左侧，避免被开关遮挡 */
+.knowledge-product-dialog .library-details-fields .library-name-control > label.library-ai-vectorize{display:inline-flex;align-items:center;gap:4px;flex-shrink:0;margin:0 0 0 10px;font-size:11px;font-weight:400;line-height:1;color:#8a96a8}
+.knowledge-product-dialog .library-details-fields .library-name-control > .library-field-count{position:static;top:auto;transform:none;flex-shrink:0;min-width:38px;margin:0 0 0 8px}
+.knowledge-product-dialog.access-dialog .library-metadata-overview .library-name-control>input{padding-right:0}

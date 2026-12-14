@@ -5,14 +5,14 @@ import { directorySort, sortedDirectory } from './directorySort.js';
 import { responsibleId } from './ownership.js';
 import { UploadMenu } from './UploadFlow.jsx';
 import { useEffect, useRef, useState } from 'react';
-import { BookBookmark, PushPin, Gear, MagnifyingGlass, CaretRight, FolderOpen, Briefcase, Lightbulb, Archive, UserCircle, UploadSimple, DotsThree } from '@phosphor-icons/react';
+import { BookBookmark, PushPin, Gear, MagnifyingGlass, CaretRight, FolderOpen, Briefcase, Lightbulb, Archive, UserCircle, ShieldCheck } from '@phosphor-icons/react';
 import { CreateMenu, ContentIcon } from './CreationFlow.jsx';
 import { contentLabel, contentText, writableLibraries } from './contentCreation.js';
 import { VIEW_LABELS, activeNode, actualNodes, libraryRights, librariesForView, libraryStats, projectedEntries, validView, safeFolderTrail, deleteContent } from './access.js';
 import { can, loadState, memberName, nodeRole, spaceRole } from './store.js';
 import InlineFolder from './InlineFolder.jsx';
 import { LibraryIcon } from './libraryIcons.jsx';
-import { LibraryCoverSurface, persistLibraryCover } from './LibraryMetadata.jsx';
+import { LibraryCoverSurface } from './LibraryMetadata.jsx';
 import './overlays.css';
 import { pinnedRecords, togglePin, visitContent } from './personalization.js';
 import { filterLibrariesByCategory, librariesInList, libraryCategoryNames, libraryTagFilters } from './libraryCategories.js';
@@ -27,32 +27,6 @@ const tones=['','ice','night','amber'],icons=[FolderOpen,Briefcase,Lightbulb,Arc
 const titles={personal:'个人知识库',shared:'共享知识库',plaza:'知识广场'};
 const Empty=({title,body,action})=><div className="knowledge-empty"><MagnifyingGlass size={28}/><strong>{title}</strong><span>{body}</span>{action&&<div className="new-create-empty">{action}</div>}</div>;
 
-
-function LibraryCoverEditor({space,userId,update,say}){
-  const input=useRef(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
-  const pick=async file=>{
-    if(!file||busy)return;
-    if(!/\.(png|jpe?g|gif)$/i.test(file.name)||!file.size||file.size>5*1024*1024){setError('请选择 5MB 以内的 PNG、JPG、JPEG 或 GIF 图片');return;}
-    setBusy(true);setError('');
-    try{
-      const persisted=await persistLibraryCover({kind:'image',file});
-      update(current=>{
-        if(current.viewAs!==userId)throw Error('当前用户已变化，请重新操作');
-        const latest=current.spaces.find(item=>item.id===space.id);
-        if(!latest||latest.deletedAt)throw Error('知识库已不可用');
-        if(responsibleId(latest)!==userId)throw Error('只有该知识库的所有者可以修改背景');
-        return {...current,spaces:current.spaces.map(item=>item.id===space.id?{...item,cover:persisted.cover,updatedAt:new Date().toISOString()}:item)};
-      });
-      say('已更新知识库背景');
-    }catch(err){setError(err.message);}
-    finally{setBusy(false);}
-  };
-  return <>
-    <input ref={input} type="file" accept="image/png,image/jpeg,image/jpg,image/gif" hidden aria-label="选择知识库背景" onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)pick(file);}}/>
-    <button type="button" className="library-cover-edit" disabled={busy} onClick={()=>input.current?.click()}>{busy?'正在保存…':'修改背景'}</button>
-    {error&&<p className="library-cover-edit-error" role="alert">{error}</p>}
-  </>;
-}
 
 function LibraryCard({state,userId,space,section,update,openSettings,say}){
   const hasCover=!!space.cover&&space.cover.key!=='original',index=state.spaces.findIndex(s=>s.id===space.id),pinned=pinnedRecords(state,userId).some(p=>!p.nodeId&&p.spaceId===space.id),canManage=libraryRights(state,space,userId).manage;
@@ -85,7 +59,7 @@ export function LibraryPage({state,userId,section,startCreate,startUpload,onCrea
       {!visible.length&&<Empty title={empty.title} body={empty.body}/>}</section></>;
 }
 
-export function SpaceDetail({state,userId,space,folderPath:requestedPath,detailAiOpen,setDetailAiOpen,openSettings,onAction,onBatch,locateId,origin,startCreate,startUpload,folderDraft,onCloseFolder,onFolderCreated,openDoc,say,update}){
+export function SpaceDetail({state,userId,space,folderPath:requestedPath,detailAiOpen,setDetailAiOpen,openSettings,openAccess,onAction,onBatch,locateId,origin,startCreate,startUpload,folderDraft,onCloseFolder,onFolderCreated,openDoc,say,update}){
   const [search,setSearch]=useState(''),[selected,setSelected]=useState([]),[renameId,setRenameId]=useState(''),allBox=useRef(null);
   const [expanded,setExpanded]=useState([]);
   const role=spaceRole(state,space,userId),view=validView(state,space,userId,origin);
@@ -115,8 +89,9 @@ export function SpaceDetail({state,userId,space,folderPath:requestedPath,detailA
   const batchReason=action=>{try{batchPreflight(state,{ids:picked,spaceId:space.id,action},userId);return '';}catch(e){return e.message;}};
   const rowAction=(action,node,options)=>{if(action==='rename')setRenameId(node.id);else onAction(action,node,options);};
   const changeSort=value=>{try{update(current=>{if(current.viewAs!==userId||!librariesForView(current,userId).some(item=>item.id===space.id))throw Error('当前知识库已不可访问');return {...current,directorySortByUser:{...current.directorySortByUser,[userId]:{...current.directorySortByUser?.[userId],[space.id]:value}}};});}catch(error){say(error.message);}};
-  return <div className={`knowledge-library-detail ${tone}`}><header className="knowledge-detail-toolbar"><button type="button" onClick={()=>go(`/${view}`)}><CaretRight size={17}/><span>{titles[view]}</span></button><div><label className="kb-inline-identity">原型演示 · 切换身份<select aria-label="原型演示 · 切换身份" value={userId} onChange={e=>update(s=>({...s,viewAs:e.target.value}))}>{state.members.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select></label><button type="button" disabled={!role.manage} title={!role.manage?'需要管理权限':undefined} onClick={()=>openSettings(space)}><Gear size={17}/>设置</button></div></header>
-    <section className={`knowledge-detail-hero${space.cover&&space.cover.key!=='original'?' has-library-cover':''}${responsibleId(space)===userId?' can-edit-cover':''}`}><LibraryCoverSurface cover={space.cover} className="library-detail-hero-cover"/><span className="knowledge-detail-icon"><LibraryIcon library={space} size={54}/></span><div><h1 title={space.name}>{space.name}</h1><p title={space.description||''}>{space.description}</p><small className="library-manager-line"><UserCircle size={16}/>所有者：{memberName(state,responsibleId(space))}</small></div>{responsibleId(space)===userId&&<LibraryCoverEditor space={space} userId={userId} update={update} say={say}/>}</section>
+  const isOwner=responsibleId(space)===userId,canManageLibrary=!!role.manage;
+  return <div className={`knowledge-library-detail ${tone}`}><header className="knowledge-detail-toolbar"><button type="button" onClick={()=>go(`/${view}`)}><CaretRight size={17}/><span>{titles[view]}</span></button><div><label className="kb-inline-identity">原型演示 · 切换身份<select aria-label="原型演示 · 切换身份" value={userId} onChange={e=>update(s=>({...s,viewAs:e.target.value}))}>{state.members.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select></label>{isOwner&&<button type="button" onClick={()=>openSettings(space)}><Gear size={17}/>设置</button>}{canManageLibrary&&!isOwner&&<button type="button" onClick={()=>openAccess?.(space)}><ShieldCheck size={17}/>权限管理</button>}</div></header>
+    <section className={`knowledge-detail-hero${space.cover&&space.cover.key!=='original'?' has-library-cover':''}`}><LibraryCoverSurface cover={space.cover} className="library-detail-hero-cover"/><span className="knowledge-detail-icon"><LibraryIcon library={space} size={54}/></span><div><h1 title={space.name}>{space.name}</h1><p title={space.description||''}>{space.description}</p><small className="library-manager-line"><UserCircle size={16}/>所有者：{memberName(state,responsibleId(space))}</small></div></section>
     <div className="knowledge-detail-list-toolbar"><nav className="knowledge-detail-breadcrumb" aria-label="文件夹路径"><button className={!folderPath.length?'current':''} type="button" onClick={()=>changeFolder([])}>全部</button>{folderPath.map((id,i)=><span key={id}><CaretRight size={16}/><button title={state.nodes.find(n=>n.id===id)?.name} className={i===folderPath.length-1?'current':''} type="button" onClick={()=>changeFolder(folderPath.slice(0,i+1))}>{state.nodes.find(n=>n.id===id)?.name}</button></span>)}</nav><div><label><MagnifyingGlass size={16}/><input aria-label="搜索当前目录" value={search} onChange={e=>setSearch(e.target.value)} placeholder="搜索当前文件夹"/></label>{canCreateHere&&<UploadMenu onChoose={kind=>startUpload({parentId:folderId,kind})}/>}<CreateMenu disabled={!canCreateHere} reason={folderIsPath?'此目录仅用于路径导航':'需要当前位置的编辑权限'} onChoose={format=>startCreate(format,{view,lockedSpaceId:space.id,spaceId:space.id,parentId:folderId})}/><DirectorySortMenu value={sort} onChange={changeSort}/></div></div>
     {picked.length>0&&<div className="batch-toolbar" role="toolbar" aria-label="批量操作"><span>{selectionSummary(state,picked)}</span>{[['move','移动'],['copy','复制'],['delete','删除'],['download','下载']].map(([action,label])=>{const reason=batchReason(action);return <button key={action} type="button" disabled={!!reason} title={reason||`批量${label}`} onClick={()=>onBatch(action,picked,space.id,()=>setSelected([]))}>{label}</button>;})}<button type="button" onClick={()=>setSelected([])}>取消选择</button></div>}
     {folderDraft?.spaceId===space.id&&folderDraft.parentId===folderId&&<InlineFolder key={folderDraft.token} state={state} userId={userId} context={folderDraft} update={update} onClose={onCloseFolder} onCreated={onFolderCreated}/>}
