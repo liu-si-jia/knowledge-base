@@ -148,9 +148,9 @@ test('同一人不重复出现在上方负责人区和权限列表',()=>{
   // Make the folder responsible the same person as the library owner.
   s={...s,nodes:s.nodes.map(n=>n.id===folder.id?{...n,responsibleId:'zhao-heng'}:n)};
   const merged=displayedResponsibles(s,get(s,folder.id));
-  assert.equal(merged.length,1);
-  assert.equal(merged[0].id,'zhao-heng');
-  assert.deepEqual(merged[0].sources,['知识库所有者','本项所有者']);
+  assert.equal(merged.length,2);
+  assert.deepEqual(merged[0],{id:'zhao-heng',sources:['本项所有者']});
+  assert.deepEqual(merged[1],{id:'zhao-heng',sources:['知识库所有者']});
   assert.ok(!inheritedOrdinarySubjects(s,get(s,folder.id)).some(row=>row.type==='person'&&row.id==='zhao-heng'));
   const spaceRows=displayedResponsibles(s,library,'space');
   assert.equal(spaceRows.length,1);

@@ -66,6 +66,7 @@ export default function AccessManagerFields({
   const inheritedKeys=new Set(inheritedSubjects.map(subjectKey));
   const localKeys=new Set(localSubjects.map(subjectKey));
   const protections=protectedRows||[...new Set(ownerIds.filter(Boolean))].map(id=>({id,sources:['知识库所有者']}));
+  const hasItemOwnerRow=protections.some(item=>item.sources.includes('本项所有者'));
   const ownerSet=new Set(protections.map(row=>row.id));
   const floorKey=floor.length?subjectKey(floor[0]):'';
   const collaborators=(inheritLocked?inheritedSubjects:localSubjects)
@@ -111,13 +112,14 @@ export default function AccessManagerFields({
     <div className="grant-list">
       {showResponsibility&&protections.map(row=>{
         const subject={type:'person',id:row.id},name=subjectLabel(state,subject);
-        return <div className="grant-row is-owner" key={`owner:${row.id}`}>
+        const showTransfer=allowTransfer&&(row.sources.includes('本项所有者')||(!hasItemOwnerRow&&row.sources.includes('知识库所有者')));
+        return <div className="grant-row is-owner" key={`owner:${row.id}:${row.sources.join('|')}`}>
           <SubjectAvatar state={state} subject={subject}/>
           <div className="grant-subject">
             <b>{name}{row.sources.map(source=><span className="grant-owner-tag" key={source}>{source}</span>)}</b>
           </div>
           <div className="grant-owner-actions">
-            {allowTransfer&&<button type="button" className="grant-handover" disabled={!!transferReason} title={transferReason||'转交所有者'} aria-label={`转交所有者 ${name}`} onClick={()=>onTransferOwner?.(row)}>{'转交所有者'}</button>}
+            {showTransfer&&<button type="button" className="grant-handover" disabled={!!transferReason} title={transferReason||'转交所有者'} aria-label={`转交所有者 ${name}`} onClick={()=>onTransferOwner?.(row)}>{'转交所有者'}</button>}
             <span className="grant-fixed-role">可管理</span>
           </div>
         </div>;

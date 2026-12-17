@@ -28,7 +28,7 @@ export function displayedResponsibles(state,item,entity='node'){
   if(entity==='space'||libraryType(space)==='personal')return libraryId?[{id:libraryId,sources:['知识库所有者']}]:[];
   const itemId=responsibleId(item);
   if(!libraryId)return itemId?[{id:itemId,sources:['本项所有者']}]:[];
-  if(libraryId===itemId)return [{id:libraryId,sources:['知识库所有者','本项所有者']}];
+  if(libraryId===itemId)return [{id:itemId,sources:['本项所有者']},{id:libraryId,sources:['知识库所有者']}];
   return [{id:libraryId,sources:['知识库所有者']},{id:itemId,sources:['本项所有者']}];
 }
 export const protectedManagers=displayedResponsibles;
